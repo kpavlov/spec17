@@ -4,6 +4,8 @@
     "config:recommended"
   ],
   "minimumReleaseAge": "2 days",
+  "internalChecksFilter": "strict",
+  "prCreation": "not-pending",
   "packageRules": [
     {
       "matchUpdateTypes": ["patch"],
