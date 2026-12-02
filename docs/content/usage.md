@@ -11,7 +11,8 @@ Run spec17 from your project or pass `--root DIR`. By default, spec17 searches t
 | `spec17 status` | Summarize each spec or filter requirements by state with flags such as `--missing` or `--issues`. |
 | `spec17 status --changed [REF]` | List requirements touched by changes relative to a Git ref. The default is `HEAD`. |
 | `spec17 trace ID` | Look up a requirement's text, tagged tests, code citations, and related code. |
-| `spec17 changes` | See changed files and the requirements they touch. |
+| `spec17 changes` | See changed files and the requirements they touch. With `--json`, each requirement whose spec text changed includes its `before` and `after` versions. |
+| `--changed-kind spec,test,src` | On `status` or `changes`, keep only requirements whose own spec text (`spec`), tagged tests (`test`) or citing code (`src` or `code`) changed. |
 | `spec17 diff PATH` | See one file's diff with requirement IDs for each hunk. |
 | `spec17 history` | List commits on your branch that are absent from the base branch. |
 | `spec17 overlap` | Find declarations cited by multiple requirements. Requires [CodeGraph](#codegraph). |
@@ -23,6 +24,7 @@ Run spec17 from your project or pass `--root DIR`. By default, spec17 searches t
 spec17 status --missing               # due requirements with no tagged test
 spec17 trace SCAN-01                  # evidence for one requirement
 spec17 changes --ref main             # changes relative to main
+spec17 status --changed-kind spec     # requirements whose spec text changed since HEAD
 spec17 report --json --root ../other  # JSON for another project
 ```
 
@@ -42,7 +44,9 @@ Open **Requirements** and select an ID to see its tests and code citations. Use 
 
 ![Requirement API-02 with its tagged test, code citation, and edited spec text](../img/requirements.png)
 
-Open **Tests** to browse detected test cases and their tags. In **Changes**, select a requirement note to open the related file diff.
+Open **Tests** to browse detected test cases and their tags.
+
+In **Changes**, switch the requirements section from **List** to **Diff** to compare each changed requirement with its earlier version: the text word by word, and level, priority, effort, marks and file as old → new. Select a requirement to open it with a diff preview for the compared scope. Select a change note to open the file at the changed line. Use the **Changed** filter to show requirements whose text, citing code, or tagged tests changed, or `changed:text` in the search box.
 
 ![Detected tests and filters](../img/tests.png)
 
