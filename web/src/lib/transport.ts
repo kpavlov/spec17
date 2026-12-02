@@ -1,5 +1,6 @@
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 
+// A tool result's first content block is the readable text; the second, if any, is `structuredContent` serialized (MCP 2026-07-28).
 // `call(tool, args)` and `read(uri)` for both hosts: plain fetch to the Rust server, or the MCP Apps bridge when this page runs inside a host iframe.
 export type Result<T = any> = { text: string; data: T };
 
@@ -49,13 +50,13 @@ export async function call<T = any>(tool: string, args: Record<string, unknown> 
   if (embedded) {
     await initBridge();
     const r = await rpc("tools/call", { name: tool, arguments: args });
-    const text = (r.content ?? []).map((c: { text?: string }) => c.text ?? "").join("\n");
+    const text = r.content?.[0]?.text ?? "";
     if (r.isError) throw new Error(text);
     return { text, data: r.structuredContent as T };
   }
   // standalone: the same `tools/call` over /mcp (indexing can outlast the default 60 s timeout)
   const r = await (await connect()).callTool({ name: tool, arguments: args }, { timeout: tool === "codegraph" ? 600_000 : undefined });
-  const text = (r.content ?? []).map((c) => ("text" in c ? c.text : "")).join("\n");
+  const text = (r.content[0] as { text?: string } | undefined)?.text ?? "";
   if (r.isError) throw new Error(text);
   return { text, data: r.structuredContent as T };
 }

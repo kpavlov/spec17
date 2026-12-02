@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.8.0
+
+### Added
+
+- MCP 2026-07-28 over stdio, as on `/mcp`: requests carry `_meta` and need no `initialize`, and `server/discover` is answered.
+
+### Changed
+
+- Every MCP result names the server (`spec17`, version, website) in `_meta`.
+- A successful tool result has a second text block holding `structuredContent` as JSON, for clients that do not read structured content.
+- Update `rmcp` to 3.12.1.
+
+### Fixed
+
+- An unknown tool name is a JSON-RPC error `-32602` (Invalid Params), not a tool result with `isError`.
+
 ## 0.7.0
 
 ### Added

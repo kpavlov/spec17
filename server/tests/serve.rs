@@ -42,6 +42,37 @@ async fn independent_stdio_sessions_use_the_same_tools_and_exit_on_eof() {
     tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(session(false), session(true)); }).await.unwrap();
 }
 
+#[doc = "[API-09]"]
+#[doc = "[API-22]"]
+#[doc = "[API-24]"]
+#[tokio::test]
+async fn stdio_answers_2026_07_28_without_initialize() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../core/test-data/nospecs");
+    let mut child = tokio::process::Command::new(env!("CARGO_BIN_EXE_spec17")).arg("--root").arg(&root)
+        .args(["--stdio-mcp", "--no-http-mcp", "--no-ui"]).stdin(Stdio::piped()).stdout(Stdio::piped()).kill_on_drop(true).spawn().unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let mut stdout = BufReader::new(child.stdout.take().unwrap()).lines();
+    let meta = json!({"io.modelcontextprotocol/protocolVersion":"2026-07-28", "io.modelcontextprotocol/clientInfo":{"name":"test","version":"1"}, "io.modelcontextprotocol/clientCapabilities":{}});
+    let mut ask = async |method: &str, mut params: Value| -> Value {
+        params["_meta"] = meta.clone();
+        let request = json!({"jsonrpc":"2.0","id":1,"method":method,"params":params});
+        stdin.write_all(format!("{request}\n").as_bytes()).await.unwrap();
+        let line = tokio::time::timeout(Duration::from_secs(10), stdout.next_line()).await.unwrap().unwrap().unwrap();
+        serde_json::from_str::<Value>(&line).unwrap()["result"].take()
+    };
+    let discover = ask("server/discover", json!({})).await;
+    assert!(discover["supportedVersions"].as_array().unwrap().contains(&json!("2026-07-28")), "{discover}");
+    assert_eq!(discover["_meta"]["io.modelcontextprotocol/serverInfo"]["name"], "spec17", "{discover}");
+    let report = ask("tools/call", json!({"name":"report","arguments":{}})).await;
+    assert_eq!(report["resultType"], "complete", "{report}");
+    assert!(report["structuredContent"].is_object(), "{report}");
+    let json: Value = serde_json::from_str(report["content"][1]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(json, report["structuredContent"]);
+    for result in [&report, &ask("tools/list", json!({})).await, &ask("resources/read", json!({"uri":"spec17://report"})).await] {
+        assert_eq!(result["_meta"]["io.modelcontextprotocol/serverInfo"]["name"], "spec17", "{result}");
+    }
+}
+
 #[doc = "[SETUP-13]"]
 #[test]
 fn cli_install_defaults_to_http_in_both_scopes() {

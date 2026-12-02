@@ -34,11 +34,48 @@ fn skill_entry() -> Result<Skill, ErrorData> {
     ENTRY.clone().map_err(|e| ErrorData::internal_error(e, None))
 }
 
+// (API-24)
+fn implementation() -> Implementation {
+    Implementation::new(env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION")).with_website_url(env!("CARGO_PKG_HOMEPAGE"))
+}
+
+/// 2026-07-28: a server SHOULD identify itself in every result's `_meta` (rmcp does it only for `server/discover`).
+fn identified(meta: &mut Option<MetaObject>) {
+    meta.get_or_insert_default().insert("io.modelcontextprotocol/serverInfo".into(), json!(implementation()));
+}
+
+impl Mcp {
+    async fn read(&self, request: ReadResourceRequestParams) -> Result<ReadResourceResult, ErrorData> {
+        if let Some((_, text)) = skill::FILES.iter().find(|(path, _)| skill_uri(path) == request.uri) {
+            return Ok(ReadResourceResult::new(vec![ResourceContents::text(*text, request.uri.as_str()).with_mime_type("text/markdown")]));
+        }
+        if request.uri.starts_with("skill://") {
+            return Err(ErrorData::invalid_params("unknown skill resource", None));
+        }
+        if request.uri != UI_URI {
+            let (root, uri) = (self.0.root.clone(), request.uri.to_string());
+            let text = tokio::task::spawn_blocking(move || ops::read_resource(root.as_deref(), &uri)).await.map_err(|e| ErrorData::internal_error(e.to_string(), None))?.map_err(|e| ErrorData::internal_error(e, None))?;
+            return match text {
+                Some((mime, t)) => Ok(ReadResourceResult::new(vec![ResourceContents::text(t, request.uri.as_str()).with_mime_type(mime)])),
+                None => Err(ErrorData::resource_not_found(format!("unknown resource {}", request.uri), None)),
+            };
+        }
+        let html = frontend::index_html().unwrap_or_else(|| {
+            if self.0.dashboard.is_empty() {
+                "<!doctype html><meta charset=utf-8><p>Dashboard not built.</p>".into()
+            } else {
+                format!("<!doctype html><meta charset=utf-8><p>Dashboard not built. Open <a href=\"{0}\">{0}</a></p>", self.0.dashboard)
+            }
+        });
+        Ok(ReadResourceResult::new(vec![ResourceContents::text(html, UI_URI).with_mime_type(UI_MIME)]))
+    }
+}
+
 impl ServerHandler for Mcp {
     fn get_info(&self) -> ServerConfig {
         // (API-24)
         ServerConfig::new(ServerCapabilities::builder().enable_tools().enable_resources().enable_resources_subscribe().enable_skills().build())
-            .with_server_info(Implementation::new(env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION")).with_website_url(env!("CARGO_PKG_HOMEPAGE")))
+            .with_server_info(implementation())
             .with_instructions(format!("Deterministic spec-driven-development evidence for one repo. {}", ops::NOTE))
     }
 
@@ -46,14 +83,18 @@ impl ServerHandler for Mcp {
         if request.is_some_and(|params| params.cursor.is_some()) {
             return Err(ErrorData::invalid_params("invalid skill cursor", None));
         }
-        Ok(ListSkillsResult::with_all_items(vec![skill_entry()?]))
+        let mut r = ListSkillsResult::with_all_items(vec![skill_entry()?]);
+        identified(&mut r.meta);
+        Ok(r)
     }
 
     async fn get_skill(&self, request: GetSkillRequestParams, _: RequestContext<RoleServer>) -> Result<GetSkillResult, ErrorData> {
         if request.uri != SKILL_URI {
             return Err(ErrorData::invalid_params("unknown skill", None));
         }
-        Ok(GetSkillResult::new(skill_entry()?))
+        let mut r = GetSkillResult::new(skill_entry()?);
+        identified(&mut r.meta);
+        Ok(r)
     }
 
     async fn list_tools(&self, _: Option<PaginatedRequestParams>, _: RequestContext<RoleServer>) -> Result<ListToolsResult, ErrorData> {
@@ -75,22 +116,30 @@ impl ServerHandler for Mcp {
                 }
             })
             .collect();
-        Ok(ListToolsResult::with_all_items(tools))
+        let mut r = ListToolsResult::with_all_items(tools);
+        identified(&mut r.meta);
+        Ok(r)
     }
 
     async fn call_tool(&self, request: CallToolRequestParams, _: RequestContext<RoleServer>) -> Result<CallToolResponse, ErrorData> {
+        // (API-04) an unknown tool is a protocol error, not a tool result
+        if !ops::tools().iter().any(|t| t.name == request.name) {
+            return Err(ErrorData::invalid_params(format!("unknown tool {}", request.name), None));
+        }
         let args = Value::Object(request.arguments.unwrap_or_default());
         let (root, dash, name, port) = (self.0.root.clone(), self.0.dashboard.clone(), request.name.to_string(), self.0.mcp_port);
         let r = tokio::task::spawn_blocking(move || ops::call(root.as_deref(), &name, &args, &dash, port)).await.map_err(|e| ErrorData::internal_error(e.to_string(), None))?;
-        Ok(match r {
+        let mut res = match r {
+            // (API-09) the readable text first, then the structured result serialized, as 2026-07-28 asks of structured tools
             Ok((text, data)) => {
-                let mut res = CallToolResult::success(vec![ContentBlock::text(text)]);
+                let mut res = CallToolResult::success(vec![ContentBlock::text(text), ContentBlock::text(data.to_string())]);
                 res.structured_content = Some(data);
                 res
             }
             Err(e) => CallToolResult::error(vec![ContentBlock::text(e.to_string())]),
-        }
-        .into())
+        };
+        identified(&mut res.meta);
+        Ok(res.into())
     }
 
     async fn list_resources(&self, _: Option<PaginatedRequestParams>, _: RequestContext<RoleServer>) -> Result<ListResourcesResult, ErrorData> {
@@ -121,32 +170,21 @@ impl ServerHandler for Mcp {
             let uri = format!("{}{n}", ops::SCHEMA_PREFIX);
             Resource::new(uri, format!("spec17 {n} schema")).with_description(format!("JSON Schema of the `{n}` result: the JSON resource spec17://{n}(.json) and the structuredContent of its tool.")).with_mime_type(SCHEMA_MIME)
         }));
-        Ok(ListResourcesResult::with_all_items(all))
+        let mut r = ListResourcesResult::with_all_items(all);
+        identified(&mut r.meta);
+        Ok(r)
+    }
+
+    async fn list_resource_templates(&self, _: Option<PaginatedRequestParams>, _: RequestContext<RoleServer>) -> Result<ListResourceTemplatesResult, ErrorData> {
+        let mut r = ListResourceTemplatesResult::default();
+        identified(&mut r.meta);
+        Ok(r)
     }
 
     async fn read_resource(&self, request: ReadResourceRequestParams, _: RequestContext<RoleServer>) -> Result<ReadResourceResponse, ErrorData> {
-        if let Some((_, text)) = skill::FILES.iter().find(|(path, _)| skill_uri(path) == request.uri) {
-            return Ok(ReadResourceResult::new(vec![ResourceContents::text(*text, request.uri.as_str()).with_mime_type("text/markdown")]).into());
-        }
-        if request.uri.starts_with("skill://") {
-            return Err(ErrorData::invalid_params("unknown skill resource", None));
-        }
-        if request.uri != UI_URI {
-            let (root, uri) = (self.0.root.clone(), request.uri.to_string());
-            let text = tokio::task::spawn_blocking(move || ops::read_resource(root.as_deref(), &uri)).await.map_err(|e| ErrorData::internal_error(e.to_string(), None))?.map_err(|e| ErrorData::internal_error(e, None))?;
-            return match text {
-                Some((mime, t)) => Ok(ReadResourceResult::new(vec![ResourceContents::text(t, request.uri.as_str()).with_mime_type(mime)]).into()),
-                None => Err(ErrorData::resource_not_found(format!("unknown resource {}", request.uri), None)),
-            };
-        }
-        let html = frontend::index_html().unwrap_or_else(|| {
-            if self.0.dashboard.is_empty() {
-                "<!doctype html><meta charset=utf-8><p>Dashboard not built.</p>".into()
-            } else {
-                format!("<!doctype html><meta charset=utf-8><p>Dashboard not built. Open <a href=\"{0}\">{0}</a></p>", self.0.dashboard)
-            }
-        });
-        Ok(ReadResourceResult::new(vec![ResourceContents::text(html, UI_URI).with_mime_type(UI_MIME)]).into())
+        let mut r = self.read(request).await?;
+        identified(&mut r.meta);
+        Ok(r.into())
     }
 
     // (API-08)

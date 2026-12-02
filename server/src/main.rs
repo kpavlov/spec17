@@ -825,7 +825,7 @@ mod tests {
         assert!(tools.contains("outputSchema"), "{tools}");
     }
 
-    #[doc = "[API-01, API-02, API-03]"]
+    #[doc = "[API-01, API-02, API-03, API-04]"]
     #[tokio::test]
     async fn api_and_guard() {
         let (app, ui) = routers(app_state(Some(repo()), &[7411]));
@@ -849,7 +849,8 @@ mod tests {
             let (_, body) = send(&app, tool("source", &format!(r#"{{"path":"{bad}"}}"#), "127.0.0.1:7411")).await;
             assert!(body.contains(r#""isError":true"#), "{bad}: {body}");
         }
-        assert!(send(&app, tool("nope", "{}", "127.0.0.1:7411")).await.1.contains(r#""isError":true"#));
+        let (_, body) = send(&app, tool("nope", "{}", "127.0.0.1:7411")).await;
+        assert!(body.contains(r#""code":-32602"#) && !body.contains("isError"), "{body}");
         assert_eq!(send(&app, tool("report", "{}", "evil.test")).await.0, StatusCode::FORBIDDEN);
         let mut r = tool("report", "{}", "127.0.0.1:7411");
         r.headers_mut().insert("origin", "http://evil.test".parse().unwrap());
