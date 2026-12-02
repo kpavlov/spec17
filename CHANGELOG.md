@@ -11,7 +11,6 @@
 - Every MCP result names the server (`spec17`, version, website) in `_meta`.
 - A successful tool result has a second text block holding `structuredContent` as JSON, for clients that do not read structured content.
 - Update `rmcp` to 3.12.1.
-- Update the dashboard's `svelte` to 5.60.0 and `vite` to 8.4.1.
 
 ### Fixed
 
