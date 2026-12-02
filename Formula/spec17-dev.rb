@@ -2,9 +2,9 @@ class Spec17Dev < Formula
   desc "Prebuilt development version of spec17 for Apple Silicon"
   homepage "https://spec17.dev"
   license :cannot_represent
-  url "https://github.com/kpavlov/spec17/releases/download/edge/spec17-dev.20261126214331-darwin-aarch64.tar.gz"
-  version "20261126214331"
-  sha256 "21616bc81760fc8c75d06be8695d46e0141ac9d4697737c79058feb236e77095"
+  url "https://github.com/kpavlov/spec17/releases/download/edge/spec17-dev.20261202214049-darwin-aarch64.tar.gz"
+  version "20261202214049"
+  sha256 "3c47b0d056323bfc54a3845bed6f89e8a6beeeaf5bcecea53c5f7e43c221dafd"
 
   depends_on :macos
   depends_on arch: :arm64
