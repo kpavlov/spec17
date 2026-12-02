@@ -4,23 +4,23 @@ class Spec17 < Formula
   license :cannot_represent
 
   # Begin stable release
-  version "0.7.0"
+  version "0.8.0"
 
   on_macos do
     on_arm do
-      url "https://github.com/kpavlov/spec17/releases/download/v0.7.0/spec17-0.7.0-darwin-aarch64.tar.gz"
-      sha256 "dad1523845d04aafb4fe40f585a44433f9c9af11c19eb1160cfba99923819568"
+      url "https://github.com/kpavlov/spec17/releases/download/v0.8.0/spec17-0.8.0-darwin-aarch64.tar.gz"
+      sha256 "db2b83581620017f936cb28aa229e0152c12297d28941be2a89c7f5e47737f42"
     end
   end
 
   on_linux do
     on_arm do
-      url "https://github.com/kpavlov/spec17/releases/download/v0.7.0/spec17-0.7.0-linux-aarch64.tar.gz"
-      sha256 "326556dda0787b76b235ddd2c54950b40d11f67fdc7ffa70d21d60285a3b4c8b"
+      url "https://github.com/kpavlov/spec17/releases/download/v0.8.0/spec17-0.8.0-linux-aarch64.tar.gz"
+      sha256 "cd72266d829f3c55d8877fcb6fa58b77c66817ef83e5a0dd7536ce2d20c75696"
     end
     on_intel do
-      url "https://github.com/kpavlov/spec17/releases/download/v0.7.0/spec17-0.7.0-linux-x86_64.tar.gz"
-      sha256 "9d65fc90b843628790a72e30404435e69caabf443a42365ed03fa4f99290a55b"
+      url "https://github.com/kpavlov/spec17/releases/download/v0.8.0/spec17-0.8.0-linux-x86_64.tar.gz"
+      sha256 "3c0e845b325331e2f0327b5aff8abadc609dc7efe36f4e959a21d8b45bef47ec"
     end
   end
 
