@@ -42,7 +42,7 @@
   <div class="filter-chips" role="group" aria-label="Active requirement filters">
     {#each facets as key}
       {#each new Set(selected(key)) as value (value)}
-        {@const label = value === null ? `No ${facetLabels[key].toLowerCase()}` : optionLabel(key, value)}
+        {@const label = value === null ? `No ${facetLabels[key].toLowerCase()}` : key === "changed" ? `Changed: ${optionLabel(key, value).toLowerCase()}` : optionLabel(key, value)}
         <span class="filter-chip" data-tone={optionTone(key, value)}>
           <button type="button" title="Edit {facetLabels[key]} filter" aria-label="Edit {facetLabels[key]} filter, {label}" onclick={() => editFacet(key)}>{label}</button>
           <button type="button" title="Remove {label}" aria-label="Remove {label} from {facetLabels[key]} filter" onclick={(e) => {

@@ -53,6 +53,8 @@ pub fn tools() -> &'static [Tool] {
 }
 
 fn tool_list() -> Vec<Tool> {
+    // (SCAN-42)
+    let kind_prop = json!({"type": "array", "items": {"type": "string", "enum": ["spec", "test", "src"]}, "description": "only requirements whose own lines changed in one of these: spec (the requirement text), test (a tagged test), src (cited code; code is the same); a requirement only reached by a test does not count. Implies changed (HEAD)"});
     let status_props = json!({
         "spec": {"type": "string", "description": "only spec files whose name contains this, e.g. 04"},
         "prefix": {"type": "string", "description": "only IDs with this prefix, e.g. DOC"},
@@ -62,6 +64,7 @@ fn tool_list() -> Vec<Tool> {
         "staged": {"type": "boolean", "description": "with changed (HEAD if not given): only what is staged"},
         "include_untracked": {"type": "boolean", "description": "with changed: count untracked files (default true)"},
         "ignore_whitespace": {"type": "boolean", "description": "with changed: leave out changes that only touch whitespace"},
+        "changed_kind": kind_prop.clone(),
         "built": {"type": "boolean", "description": "requirements marked later/deferred that already have tests or code"},
         "done": {"type": "boolean", "description": "check-marked requirements, each with its evidence verdict"},
         "unproven": {"type": "boolean", "description": "check-marked requirements with no test or no link to code"},
@@ -82,7 +85,7 @@ fn tool_list() -> Vec<Tool> {
     vec![
         Tool { name: "report", description: "Whole-project spec-driven status: coverage headline, problem tally and one section per problem kind. Deterministic. Evidence, not truth.", schema: obj(json!({"limit": {"type": "integer", "description": "lines per problem section (default 12)"}})), ui: false },
         Tool { name: "status", description: "Per-spec-file summary, or one line per requirement when a list filter is given (missing, changed, built, done, unproven, issues, all). Deterministic. Evidence, not truth.", schema: obj(status_props), ui: false },
-        Tool { name: "changes", description: "What changed against a git ref (HEAD by default) or in one commit: every changed file (added, modified, deleted, renamed; staged, unstaged, untracked or committed; spec, test, src, and other with show_all) and the requirements the changed lines touch: a removed bullet, an edited test or a cited function, with what happened to it. Evidence of edits, not that anything is done.", schema: obj(change_props.clone()), ui: false },
+        Tool { name: "changes", description: "What changed against a git ref (HEAD by default) or in one commit: every changed file (added, modified, deleted, renamed; staged, unstaged, untracked or committed; spec, test, src, and other with show_all) and the requirements the changed lines touch: a removed bullet, an edited test or a cited function, with what happened to it; one whose spec lines changed also carries the requirement `before` and `after`. Evidence of edits, not that anything is done.", schema: obj(merge(change_props.clone(), json!({"changed_kind": kind_prop}))), ui: false },
         Tool { name: "diff", description: "Unified diff of one changed file against a ref or in one commit (a rename shows both paths; an untracked file is all additions), and under each hunk the requirements it touches. Takes the same arguments as `changes`, and only files it lists. Shows what was edited, not whether it is right.", schema: required(obj(merge(change_props.clone(), json!({"path": {"type": "string", "description": "repo-relative path of a changed file, as in `changes`"}}))), "path"), ui: false },
         Tool { name: "history", description: "Commits on a branch (HEAD by default) that are not on the base branch (main or master by default), newest first, and how many files are uncommitted. Leaves out commits that change no file the filters show (ignore_whitespace, show_ignored, show_all as in `changes`). Explain one with `changes commit=<sha>`. Needs git.", schema: obj(json!({"base": {"type": "string", "description": "branch the commits are not on (default: main, master, origin/main or origin/master)"}, "head": {"type": "string", "description": "branch to list (default HEAD)"}, "limit": {"type": "integer", "description": "max commits (default 50)"}, "ignore_whitespace": change_props["ignore_whitespace"], "show_ignored": change_props["show_ignored"], "show_all": change_props["show_all"]})), ui: false },
         Tool { name: "commits", description: "For each requirement, the newest commit that touched its lines (sha, short, author, date, subject), by git blame of its spec file: who last changed the specification and when; a requirement with an uncommitted line has none. When the text was last changed, not whether anyone reviewed it. Needs git.", schema: obj(json!({})), ui: false },
@@ -113,8 +116,15 @@ fn change_opts(args: &Value) -> ChangeOpts {
     let on = |k: &str| args[k].as_bool().unwrap_or(false);
     ChangeOpts {
         reference: txt(args, "ref").into(), commit: txt(args, "commit").into(), staged: on("staged"), no_untracked: args["include_untracked"].as_bool() == Some(false),
-        ignore_whitespace: on("ignore_whitespace"), show_ignored: on("show_ignored"), show_all: on("show_all"),
+        ignore_whitespace: on("ignore_whitespace"), show_ignored: on("show_ignored"), show_all: on("show_all"), kinds: vec![],
     }
+}
+
+/// `changed_kind`: an array, or one comma-separated string.
+fn kinds_arg(args: &Value) -> Result<Vec<String>, String> {
+    let v = &args["changed_kind"];
+    let names: Vec<String> = match v { Value::Array(a) => a.iter().filter_map(Value::as_str).map(str::to_owned).collect(), Value::String(s) => vec![s.clone()], _ => vec![] };
+    spec17_core::changes::kinds(&names)
 }
 
 /// The install tools: they write the skill and `.mcp.json`, so they never run an analysis.
@@ -230,6 +240,7 @@ pub fn call(root: Option<&Path>, name: &str, args: &Value, dashboard: &str, mcp_
                 staged: args["staged"].as_bool().unwrap_or(false),
                 no_untracked: args["include_untracked"].as_bool() == Some(false),
                 ignore_whitespace: args["ignore_whitespace"].as_bool().unwrap_or(false),
+                changed_kind: kinds_arg(args)?,
                 built: args["built"].as_bool().unwrap_or(false),
                 done: args["done"].as_bool().unwrap_or(false),
                 unproven: args["unproven"].as_bool().unwrap_or(false),
@@ -247,7 +258,7 @@ pub fn call(root: Option<&Path>, name: &str, args: &Value, dashboard: &str, mcp_
             (text, json!(st))
         }
         "changes" => {
-            let c = a.changes(&change_opts(args))?;
+            let c = a.changes(&ChangeOpts { kinds: kinds_arg(args)?, ..change_opts(args) })?;
             (c.text(), json!(c))
         }
         "diff" => {

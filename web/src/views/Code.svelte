@@ -1,7 +1,7 @@
 <script lang="ts">
   import DiffView from "$lib/views/DiffView.svelte";
   import ViewSwitch from "$lib/layout/ViewSwitch.svelte";
-  import { preview } from "$lib/layout/layout.svelte";
+  import { preview, setView } from "$lib/layout/layout.svelte";
   import { EDITORS } from "$lib/editors";
   import { stored, save } from "$lib/store";
   import { nav, u } from "$lib/nav.svelte";
@@ -14,7 +14,10 @@
   const gen = $derived(data.gen);
   const fileOf = $derived(data.fileOf);
   const lines = $derived(codeLines(data.code));
-  const diffOn = (changed: boolean) => changed && preview.view === "diff";
+  // (WEB-75) a URL naming a line shows the file it is in, whatever view is remembered; a pick holds until the URL changes
+  let shown = $derived(route.line ? "actual" : preview.view);
+  const pick = (v: string) => { setView(v); shown = preview.view; };
+  const diffOn = (changed: boolean) => changed && shown === "diff";
   // code viewer: wrap, copy the path, open in an editor (URL scheme of the chosen IDE, remembered per browser)
   const savedEditor = stored("spec17.editor");
   let editor = $state(savedEditor in EDITORS ? savedEditor : "IntelliJ");
@@ -32,7 +35,7 @@
     {#if root}<a class="btn small" title="Open in {editor}" href={EDITORS[editor](`${root}/${code.path}`, route.line ?? 1)}>Open in</a>{/if}
     <select class="small" bind:value={editor} onchange={() => save("spec17.editor", editor)} aria-label="Editor">{#each Object.keys(EDITORS) as e}<option>{e}</option>{/each}</select>
     <button class="small" class:on={wrap} aria-pressed={wrap} onclick={() => { wrap = !wrap; save("spec17.wrap", wrap ? "1" : "0"); }}>Wrap</button>
-    {#if fileOf.has(code.path)}<ViewSwitch />{/if}
+    {#if fileOf.has(code.path)}<ViewSwitch value={shown} onpick={pick} />{/if}
   </p>
   {#if diffOn(fileOf.has(code.path))}<DiffView paths={[code.path]} {gen} />
   {:else}

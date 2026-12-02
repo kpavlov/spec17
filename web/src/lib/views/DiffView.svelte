@@ -33,7 +33,7 @@
 </script>
 
 {#each diffs as d (d.path)}
-  <h4 class="mono nowrap">{#if href}<a href={href(d.path)}>{d.path}</a>{:else}{d.path}{/if} {#if d.change}<Pill tone={changeTone(d.change)}>{d.change}</Pill>{/if}{#if d.old_path} <span class="muted">from {d.old_path}</span>{/if} <label class="muted wrapctl"><input type="checkbox" checked={diffWrap.on} onchange={(e) => setDiffWrap(e.currentTarget.checked)} /> wrap long lines</label></h4>
+  <h4 class="mono nowrap">{#if href && d.change !== "deleted"}<a href={href(d.path)}>{d.path}</a>{:else}{d.path}{/if} {#if d.change}<Pill tone={changeTone(d.change)}>{d.change}</Pill>{/if}{#if d.old_path} <span class="muted">from {d.old_path}</span>{/if} <label class="muted wrapctl"><input type="checkbox" checked={diffWrap.on} onchange={(e) => setDiffWrap(e.currentTarget.checked)} /> wrap long lines</label></h4>
   {#if d.error}<p class="muted">{d.error}</p>
   {:else if !d.diff.trim()}<p class="muted">No difference against HEAD.</p>
   {:else}<div class="diff" class:wrap={diffWrap.on}>{#each numbered(d.diff) as r}<div class="row {r.k}"><span class="gs"><i>{r.o ?? ""}</i><i>{r.n ?? ""}</i></span><span class="c">{r.t}</span></div>{#each reqs(d, r.t) as q}<div class="row touch"><span class="gs"><i></i><i></i></span><span class="c">↳ <b>{q.id}</b> {q.role} {q.action}</span></div>{/each}{/each}</div>{/if}

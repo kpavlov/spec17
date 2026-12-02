@@ -3,7 +3,7 @@
   import { nav, navigate, reqView } from "$lib/nav.svelte";
   import { save } from "$lib/store";
 
-  const VIEWS = [{ key: "list", label: "list" }, { key: "graph", label: "graph" }, { key: "docs", label: "documents" }];
+  const VIEWS = [{ key: "list", label: "List" }, { key: "graph", label: "Graph" }, { key: "docs", label: "Documents" }];
   const route = $derived(nav.route);
 </script>
 

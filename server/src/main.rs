@@ -98,7 +98,13 @@ enum Cmd {
         codegraph: bool,
     },
     /// What changed against a git ref (HEAD by default) or in one commit: the changed files and the requirements the changed lines touch.
-    Changes(ChangeArgs),
+    Changes {
+        #[command(flatten)]
+        c: ChangeArgs,
+        /// Only requirements whose own lines changed in one of these (comma-separated): spec, test, src (or code).
+        #[arg(long, value_delimiter = ',', value_name = "KINDS")]
+        changed_kind: Vec<String>,
+    },
     /// Unified diff of one changed file, with the requirements each hunk touches.
     Diff {
         /// Repo-relative path of a file `changes` lists.
@@ -243,6 +249,9 @@ struct StatusArgs {
     /// With --changed: leave out changes that only touch whitespace.
     #[arg(long)]
     ignore_whitespace: bool,
+    /// Only requirements whose own lines changed in one of these (comma-separated): spec, test, src (or code). Implies --changed.
+    #[arg(long, value_delimiter = ',', value_name = "KINDS")]
+    changed_kind: Vec<String>,
     #[arg(long)]
     built: bool,
     #[arg(long)]
@@ -264,7 +273,7 @@ impl StatusArgs {
     fn json(&self) -> serde_json::Value {
         json!({
             "spec": self.spec, "prefix": self.prefix, "all": self.all, "missing": self.missing, "changed": self.changed, "staged": self.staged,
-            "include_untracked": !self.no_untracked, "ignore_whitespace": self.ignore_whitespace, "built": self.built, "done": self.done,
+            "include_untracked": !self.no_untracked, "ignore_whitespace": self.ignore_whitespace, "changed_kind": self.changed_kind, "built": self.built, "done": self.done,
             "unproven": self.unproven, "issues": self.issues, "effort": self.effort, "limit": i64::MAX
         })
     }
@@ -441,7 +450,7 @@ fn run(cli: Cli) -> Result<u8, String> {
             _ => ("status", s.json()),
         },
         Cmd::Trace { id, .. } => ("trace", json!({"id": id})),
-        Cmd::Changes(c) => ("changes", c.json()),
+        Cmd::Changes { c, changed_kind } => ("changes", c.json().merged(json!({"changed_kind": changed_kind}))),
         Cmd::Diff { path, c } => ("diff", json!({"path": path}).merged(c.json())),
         Cmd::History { base, head, limit, c } => ("history", json!({"base": base, "head": head, "limit": limit}).merged(c.json())),
         Cmd::Overlap { path, all } => ("overlap", json!({"path": path, "all": all})),

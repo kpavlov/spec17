@@ -50,7 +50,6 @@ class Data {
   fileOf = $derived(new Map<string, any>((this.changes?.files ?? []).map((f: any) => [f.path, f])));
   directReqs = $derived<any[]>((this.changes?.requirements ?? []).filter(isDirect));
   changeOf = $derived(new Map<string, any>(this.directReqs.map((r: any) => [r.id, r])));
-  reqKinds = $derived(new Map<string, string[]>(this.directReqs.map((r: Row & { changed: string[] }) => [r.id, r.changed])));
   changedMods = $derived(new Set<string>((this.changes?.files ?? []).map((f: any) => moduleOfFile(f.path))));
   // The tests screen filters the detected cases; the requirement table uses the same cases for its links (WEB-39).
   detectedCases = $derived<any[]>((this.tests?.modules ?? []).flatMap((m: any) => m.files.flatMap((f: any) => f.tests.map((t: any) => ({ module: m.module, file: f.file, t })))));

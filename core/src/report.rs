@@ -333,6 +333,8 @@ pub struct StatusOpts {
     pub no_untracked: bool,
     /// With `changed`: leave out changes that only touch whitespace.
     pub ignore_whitespace: bool,
+    /// Only requirements whose spec, test or src lines changed (any of these; HEAD when `changed` is not given). Empty: any.
+    pub changed_kind: Vec<String>,
     pub built: bool,
     pub done: bool,
     pub unproven: bool,
@@ -342,9 +344,9 @@ pub struct StatusOpts {
 }
 
 impl StatusOpts {
-    /// The ref to diff against: `changed`, or HEAD when only `staged` is asked for.
+    /// The ref to diff against: `changed`, or HEAD when only `staged` or `changed_kind` is asked for.
     fn reference(&self) -> Option<&str> {
-        self.changed.as_deref().or(self.staged.then_some("HEAD"))
+        self.changed.as_deref().or((self.staged || !self.changed_kind.is_empty()).then_some("HEAD"))
     }
 }
 
@@ -412,6 +414,8 @@ impl Analysis {
                 if o.reference().is_some() {
                     row.changed = roles_of(notes.iter(), i);
                     if row.changed.is_empty() { continue; }
+                    // (SCAN-42)
+                    if !o.changed_kind.is_empty() && !row.changed.iter().any(|k| o.changed_kind.contains(k)) { continue; }
                 }
                 rows.push(row);
             }
@@ -538,6 +542,8 @@ pub struct SourceCite {
 pub struct Related {
     pub file: String,
     pub types: Vec<String>,
+    /// Where the first of `types` found in the file is declared.
+    pub line: usize,
     /// The file also cites the ID.
     pub cites: bool,
 }
@@ -588,22 +594,24 @@ impl Analysis {
             if !decl.is_empty() { names.insert(decl.clone()); }
             source_cites.push(SourceCite { r, decl });
         }
-        let mut defs: IndexMap<String, Vec<String>> = IndexMap::new();
+        let mut defs: IndexMap<String, (usize, Vec<String>)> = IndexMap::new();
         for f in self.p.src_files() {
             let (mut types, decl) = (BTreeSet::new(), &self.p.lang(f).decl);
-            for line in self.p.lines(f).iter() {
+            let mut first = 0;
+            for (i, line) in self.p.lines(f).iter().enumerate() {
                 if let Some(m) = decl.captures(line).and_then(|c| c.get(1)) && idents.contains(m.as_str()) && TYPE_KEYWORD.is_match(line) {
                     types.insert(m.as_str().to_string());
+                    if first == 0 { first = i + 1; } // (WEB-75)
                 }
             }
             if !types.is_empty() {
                 names.extend(types.iter().cloned());
-                defs.insert(f.clone(), types.into_iter().collect());
+                defs.insert(f.clone(), (first, types.into_iter().collect::<Vec<_>>()));
             }
         }
         let mut order: Vec<&String> = defs.keys().collect();
         order.sort_by_key(|r| (!cited.contains(*r), (*r).clone()));
-        let related = order.iter().take(12).map(|r| Related { file: (*r).clone(), types: defs[*r].clone(), cites: cited.contains(*r) }).collect();
+        let related = order.iter().take(12).map(|r| Related { file: (*r).clone(), line: defs[*r].0, types: defs[*r].1.clone(), cites: cited.contains(*r) }).collect();
         let linked_from = self.linked.get(&want).cloned().unwrap_or_default();
         Some(Trace { id: want, spec, cites, tests, source_cites, linked_from, related, related_total: defs.len(), query: names.iter().take(8).cloned().collect::<Vec<_>>().join(" ") })
     }

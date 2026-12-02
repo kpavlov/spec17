@@ -1,7 +1,7 @@
 // The requirement facets, shared by the Requirements and Changes pages and by the filter keys. The URL holds the selection.
 import { nav, navigate } from "$lib/nav.svelte";
 import { data, isDirect, isReviewed, type Row } from "$lib/data.svelte";
-import { readValues, writeValues, pickValue, collapseAll, matches, type Value, parseQuery, mergePicked } from "$lib/requirements/filters";
+import { readValues, writeValues, pickValue, collapseAll, matchesAny, changeKinds, type Value, parseQuery, mergePicked } from "$lib/requirements/filters";
 import { requirementLevelTone, priorityTone, effortTone, stateTone, stateIcon, stateLabel, STATE_HINT } from "$lib/tone";
 
 export const states = ["all", "none", "src-only", "tested", "manual", "later", "ref"];
@@ -10,13 +10,21 @@ export const clearReqFilters = { state: undefined, level: undefined, priority: u
 // (WEB-59) each facet ignores its own selection when counting choices.
 export type Facet = "state" | "level" | "priority" | "effort" | "changed" | "reviewed";
 export const facets: Facet[] = ["state", "level", "priority", "effort", "changed", "reviewed"];
-export const facetLabels: Record<Facet, string> = { state: "State", level: "Level", priority: "Priority", effort: "Effort", changed: "Changes", reviewed: "Reviewed" };
+export const facetLabels: Record<Facet, string> = { state: "State", level: "Level", priority: "Priority", effort: "Effort", changed: "Changed", reviewed: "Reviewed" };
 export const facetShortcuts: Record<Facet, string> = { state: "S", level: "L", priority: "P", effort: "E", changed: "C", reviewed: "R" };
 
-export const selected = (key: Facet) => key === "state" && nav.route.state === "all" ? [] : readValues(nav.route[key]);
+// (WEB-78) `changed=1` (old links, `changed:yes`) is any change of its own: text, code or tests
+const KINDS: Value[] = ["spec", "src", "test"];
+export const selected = (key: Facet): Value[] => key === "state" && nav.route.state === "all" ? [] : key === "changed" ? [...new Set(readValues(nav.route.changed).flatMap((v) => (v === "1" ? KINDS : [v])))] : readValues(nav.route[key]);
 const levelOf = (r: Row) => levels.includes(r.level) ? r.level : "other";
-const facetValue = (r: Row, key: Facet): Value => key === "level" ? levelOf(r) : key === "changed" ? (filters.onChanges ? isDirect(r) : data.reqKinds.has(r.id)) ? "1" : "0" : key === "reviewed" ? isReviewed(r.id) ? "1" : "0" : r[key] ?? null;
-const facet = (skip?: Facet) => filters.rows.filter((r) => facets.every((key) => key === skip || matches(selected(key), facetValue(r, key))) && (!filters.query || `${r.id} ${r.text} ${r.file}`.toLowerCase().includes(filters.query.toLowerCase())));
+// (WEB-78) the kinds its own lines changed in, or "0": nothing of its own (on Changes: only reached through tests)
+const changeValues = (r: Row): Value[] => {
+  const kinds = changeKinds(filters.onChanges ? r : data.changeOf.get(r.id));
+  return kinds.length ? kinds : ["0"];
+};
+// a row has one value per facet, except changes: it counts under each kind
+const facetValues = (r: Row, key: Facet): Value[] => key === "changed" ? changeValues(r) : [key === "level" ? levelOf(r) : key === "reviewed" ? isReviewed(r.id) ? "1" : "0" : r[key] ?? null];
+const facet = (skip?: Facet) => filters.rows.filter((r) => facets.every((key) => key === skip || matchesAny(selected(key), facetValues(r, key))) && (!filters.query || `${r.id} ${r.text} ${r.file}`.toLowerCase().includes(filters.query.toLowerCase())));
 
 class Filters {
   stateFilter = $derived(nav.route.state ?? "all");
@@ -34,11 +42,11 @@ class Filters {
 }
 export const filters = new Filters();
 
-export const optionLabel = (key: Facet, v: Value) => v === null ? "Not set" : key === "state" ? stateLabel(v) : key === "level" ? v.toLowerCase() : key === "changed" ? filters.onChanges ? v === "1" ? "directly changed" : "reached through tests" : v === "1" ? "changed" : "unchanged" : key === "reviewed" ? v === "1" ? "reviewed" : "unreviewed" : v;
+export const optionLabel = (key: Facet, v: Value) => v === null ? "Not set" : key === "state" ? stateLabel(v) : key === "level" ? v.toLowerCase() : key === "changed" ? ({ spec: "Text", src: "Code", test: "Tests", "1": "Text, code or tests" } as Record<string, string>)[v] ?? (filters.onChanges ? "Nothing (reached through tests)" : "Nothing") : key === "reviewed" ? v === "1" ? "Reviewed" : "Unreviewed" : v;
 export const optionTone = (key: Facet, value: Value) => value === null ? undefined : key === "state" ? stateTone[value] : key === "level" ? requirementLevelTone[value.toUpperCase()] : key === "priority" ? priorityTone(value) : key === "effort" ? effortTone(value) : undefined;
 export const options = (key: Facet) => {
-  const present = new Set(filters.rows.map((row) => facetValue(row, key)));
-  const order = key === "state" ? states.slice(1) : key === "level" ? [...levels, "other"] : ["1", "0"];
+  const present = new Set(filters.rows.flatMap((row) => facetValues(row, key)));
+  const order = key === "state" ? states.slice(1) : key === "level" ? [...levels, "other"] : ["spec", "src", "test", "0"];
   const values = [...new Set([...present, ...selected(key)])];
   values.sort((a, b) => {
     if (a === null) return 1;
@@ -51,10 +59,7 @@ export const options = (key: Facet) => {
   });
   const eligible = facet(key);
   const counts = new Map<Value, number>();
-  for (const row of eligible) {
-    const value = facetValue(row, key);
-    counts.set(value, (counts.get(value) ?? 0) + 1);
-  }
+  for (const row of eligible) for (const value of facetValues(row, key)) counts.set(value, (counts.get(value) ?? 0) + 1);
   return [{ key: "", label: "All", count: eligible.length }, ...values.map((value) => ({ key: JSON.stringify(value), label: optionLabel(key, value), count: counts.get(value) ?? 0, tone: optionTone(key, value), icon: key === "state" && value ? stateIcon[value as keyof typeof stateIcon] : undefined, title: key === "state" && value ? STATE_HINT[value] : undefined }))];
 };
 // (WEB-61) a field is shown while it offers a choice (All plus two values) or holds a selection to clear; its shortcut is the same
@@ -63,7 +68,7 @@ export const actionable = (key: Facet, choices = options(key)) => choices.length
 export const pickFacet = (key: Facet, value: Value, additive = true) => navigate({ ...nav.route, [key]: writeValues(collapseAll(pickValue(selected(key), value, additive), options(key).slice(1).map((o) => JSON.parse(o.key)))) });
 export const clearFacet = (key: Facet) => navigate({ ...nav.route, [key]: undefined });
 // (WEB-70) the filter words of a search, against the values a facet can take here
-export const readQuery = (text: string) => parseQuery(text, Object.fromEntries(facets.map((key) => [key, [...new Set([...(key === "state" ? states.slice(1) : key === "level" ? levels : []), ...filters.rows.map((row) => facetValue(row, key))])]])));
+export const readQuery = (text: string) => parseQuery(text, Object.fromEntries(facets.map((key) => [key, [...new Set([...(key === "state" ? states.slice(1) : key === "level" ? levels : []), ...filters.rows.flatMap((row) => facetValues(row, key))])]])));
 export const applyQuery = (text: string) => {
   const { picked, rest } = readQuery(text);
   if (!picked.length) return;
@@ -75,4 +80,4 @@ export const openFilterMenu = (focus = "button") => { const menu = document.getE
 export const editFacet = (key: Facet) => openFilterMenu(`[data-facet="${key}"] button[aria-pressed=true]`);
 
 // the "changed only" switch of the Documents, Modules and Tests pages (WEB-22)
-export const changedSeg = (n: number) => [{ key: "all", label: "all" }, { key: "changed", label: "changed", count: n }];
+export const changedSeg = (n: number) => [{ key: "all", label: "All" }, { key: "changed", label: "Changed", count: n }];

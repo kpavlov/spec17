@@ -11,7 +11,7 @@
   import { reqCols, reqVal } from "$lib/requirements/columns";
   import { edgeTone } from "$lib/tone";
   import { plain } from "$lib/store";
-  import { nav, navigate, u, req, filter, DOCS as docs } from "$lib/nav.svelte";
+  import { nav, navigate, u, req, filter, plainReq, DOCS as docs } from "$lib/nav.svelte";
   import { data } from "$lib/data.svelte";
   import { filters } from "$lib/requirements/filterState.svelte";
 
@@ -44,7 +44,7 @@
   <Split showPreview={!!route.id}>
     {#snippet list()}
       <div class="req-list">
-      <DataTable rows={shown} columns={reqCols} cell={reqCell} rowKey={(r) => r.id} selected={route.id} onselect={(k, how) => navigate({ ...route, id: k }, how === "key")} value={reqVal} groupOf={(r) => prefixOf(r.id)} tone={(r) => edgeTone(r.state)} storageKey="spec17.collapsed">
+      <DataTable rows={shown} columns={reqCols} cell={reqCell} rowKey={(r) => r.id} selected={route.id} onselect={(k, how) => navigate(plainReq(route, k), how === "key")} value={reqVal} groupOf={(r) => prefixOf(r.id)} tone={(r) => edgeTone(r.state)} storageKey="spec17.collapsed">
         {#snippet empty()}<p class="muted empty">No requirement matches. <a href={u({ tab: "requirements" })}>Clear filters</a></p>{/snippet}
       </DataTable>
       </div>

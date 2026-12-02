@@ -652,6 +652,32 @@ impl Project {
         (docs, linked)
     }
 
+    /// The requirement that line `n` (1-based) of `ls`, matched by `LINE.head` as `m`, opens in `file`; `Err(id)` when it has no level.
+    /// One parser for the scan and for the two sides of a diff.
+    pub(crate) fn spec_at(&self, file: &str, ls: &[String], n: usize, m: &regex::Captures) -> Result<Spec, String> {
+        let (line, id) = (&ls[n - 1], m[1].to_string());
+        let j = block_end(ls, n);
+        let rest: Vec<String> = ls[n..j].iter().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect();
+        let Some(level) = level_of(line, &m[2], &rest) else { return Err(id) };
+        let m1 = m.get(1).unwrap();
+        let mut parts = vec![lead(&m[2], &level)];
+        parts.extend(rest);
+        let text = parts.join(" ").trim().to_string();
+        let mut seg = vec![line[m1.end()..].to_string()];
+        seg.extend(parts[1..].iter().cloned());
+        let hay = format!("{}{}", &line[..m1.start()], seg.join(" "));
+        let done = self.rx.done.is_match(&self.rx.struck.replace_all(&hay, ""));
+        let mark = match &self.rx.mark.captures(&text) {
+            None => "",
+            Some(e) if &e[1] == "manual" => "manual",
+            Some(_) => "later",
+        };
+        // (SCAN-40)
+        let priority = self.priority.as_ref().unwrap_or(&LINE.priority).value(&text).map(str::to_ascii_uppercase);
+        let effort = self.effort.as_ref().unwrap_or(&LINE.effort).value(&text).map(str::to_string);
+        Ok(Spec { id, file: file.into(), line: n, end: j, level, text, priority, effort, mark: mark.into(), done })
+    }
+
     // (SCAN-01)
     /// {id: Spec} from `- **ABC-12** MUST — text` bullets (also `- ABC-12: text MUST …`, `1.`/`*` lists, `| ABC-12 | MUST | text |` rows), wrapped lines joined. A bullet ending in `(manual)`, `(later)` or
     /// `(deferred)` carries mark "manual" or "later"; struck-out bullets (`- ~~**ABC-12**`) are retired.
@@ -674,32 +700,20 @@ impl Project {
                     }
                     continue;
                 };
-                let id = m[1].to_string();
-                let j = block_end(&ls, n);
-                let rest: Vec<String> = ls[n..j].iter().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect();
-                let Some(lv) = level_of(line, &m[2], &rest) else {
-                    problems.push(Issue::uncounted(&id, format!("{f}:{n} has no MUST/SHOULD/MAY, so it is not counted")));
-                    continue;
+                let spec = match self.spec_at(f, &ls, n, &m) {
+                    Ok(spec) => spec,
+                    Err(id) => {
+                        problems.push(Issue::uncounted(&id, format!("{f}:{n} has no MUST/SHOULD/MAY, so it is not counted")));
+                        continue;
+                    }
                 };
-                let m1 = m.get(1).unwrap();
-                let mut parts = vec![lead(&m[2], &lv)];
-                parts.extend(rest);
-                let text = parts.join(" ").trim().to_string();
-                let mut seg = vec![line[m1.end()..].to_string()];
-                seg.extend(parts[1..].iter().cloned());
-                let hay = format!("{}{}", &line[..m1.start()], seg.join(" "));
-                let done = self.rx.done.is_match(&self.rx.struck.replace_all(&hay, ""));
-                let end = self.rx.mark.captures(&text);
-                let mark = match &end {
-                    None => "",
-                    Some(e) if &e[1] == "manual" => "manual",
-                    Some(_) => "later",
-                };
+                let Spec { id, text, done, mark, .. } = &spec;
+                let end = self.rx.mark.captures(text);
                 // an OpenSpec change restates a requirement of `openspec/specs/` it modifies: the change's text wins
                 let delta = |p: &str| p.starts_with("openspec/changes/");
-                match found.get(&id) {
+                match found.get(id) {
                     Some(was) if delta(&was.file) && !delta(f) => continue,
-                    Some(was) if delta(&was.file) == delta(f) => problems.push(Issue::new(&id, format!("is defined twice: {}:{} and {f}:{n}", was.file, was.line))),
+                    Some(was) if delta(&was.file) == delta(f) => problems.push(Issue::new(id, format!("is defined twice: {}:{} and {f}:{n}", was.file, was.line))),
                     Some(_) => {}
                     None => {
                         let before = match &end {
@@ -707,17 +721,14 @@ impl Project {
                             None => &text[..],
                         };
                         if self.rx.later_inside.is_match(&self.rx.struck.replace_all(before, "")) {
-                            problems.push(Issue::new(&id, format!("{f}:{n} has (later)/(deferred)/(manual) before the end, so it counts as due")));
+                            problems.push(Issue::new(id, format!("{f}:{n} has (later)/(deferred)/(manual) before the end, so it counts as due")));
                         }
                     }
                 }
-                if done && !mark.is_empty() {
-                    problems.push(Issue::new(&id, format!("{f}:{n} has a check mark but is also marked ({}/deferred)", if mark == "manual" { "manual" } else { "later" })));
+                if *done && !mark.is_empty() {
+                    problems.push(Issue::new(id, format!("{f}:{n} has a check mark but is also marked ({}/deferred)", if mark == "manual" { "manual" } else { "later" })));
                 }
-                // (SCAN-40)
-                let priority = self.priority.as_ref().unwrap_or(&LINE.priority).value(&text).map(str::to_ascii_uppercase);
-                let effort = self.effort.as_ref().unwrap_or(&LINE.effort).value(&text).map(str::to_string);
-                found.insert(id.clone(), Spec { id, file: f.clone(), line: n, end: j, level: lv, text, priority, effort, mark: mark.into(), done });
+                found.insert(id.clone(), spec);
             }
         }
         // a line without a level that names a defined ID is a reference to it (a cross-reference table, a review note)

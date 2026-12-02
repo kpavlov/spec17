@@ -1,6 +1,6 @@
-import { test } from "node:test";
+import test from "node:test";
 import assert from "node:assert/strict";
-import { readValues, writeValues, toggleValue, pickValue, collapseAll, matches, parseQuery, mergePicked } from "../src/lib/requirements/filters.ts";
+import { readValues, writeValues, toggleValue, pickValue, collapseAll, matches, parseQuery, mergePicked, matchesAny, changeKinds } from "../src/lib/requirements/filters.ts";
 import { format, parse } from "../src/lib/router.ts";
 
 // [WEB-59] Multiple values and unset round-trip without colliding with literal effort text.
@@ -63,4 +63,16 @@ test("picked filter words add to what is already selected, and every choice sele
   assert.deepEqual(Object.keys(merge([["level", "SHOULD"]])), ["level"]);
   assert.deepEqual(readValues(merge([["state", "none"]]).state), ["none"]);
   assert.deepEqual(merge([["priority", null], ["state", "none"], ["state", "tested"]]), { priority: undefined, state: undefined });
+});
+
+// [WEB-78]
+test("the Changes filter picks requirements by what changed in them", () => {
+  const notes = (...n) => ({ notes: n.map(([role, action]) => ({ role, action })) });
+  assert.deepEqual(changeKinds(notes(["src", "changed"], ["spec", "edited"], ["src", "reached by a test"])), ["spec", "src"]);
+  assert.deepEqual(changeKinds(notes(["src", "reached by a test"])), []);
+  assert.ok(matchesAny(["spec", "test"], ["1", "test"]));
+  assert.ok(!matchesAny(["spec"], ["1", "src"]));
+  assert.ok(matchesAny([], ["0"]));
+  const choices = { changed: ["1", "0", "spec", "test", "src"] };
+  assert.deepEqual(parseQuery("changed:text changed:code changed:tests x", choices).picked, [["changed", "spec"], ["changed", "src"], ["changed", "test"]]);
 });

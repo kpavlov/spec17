@@ -11,11 +11,12 @@
   import DataTable from "$lib/ui/DataTable.svelte";
   import Toolbar from "$lib/requirements/Toolbar.svelte";
   import ReqCell from "$lib/requirements/ReqCell.svelte";
+  import ReqDiff from "$lib/views/ReqDiff.svelte";
   import DiffView from "$lib/views/DiffView.svelte";
   import { changeTone, edgeTone } from "$lib/tone";
   import { reqCols, reqVal } from "$lib/requirements/columns";
-  import { plural } from "$lib/store";
-  import { nav, navigate, u, doc, req, filter } from "$lib/nav.svelte";
+  import { plural, stored, save } from "$lib/store";
+  import { nav, navigate, u, doc, changedReq, filter } from "$lib/nav.svelte";
   import { data, isDirect, moduleOfFile, type Row } from "$lib/data.svelte";
   import { filters } from "$lib/requirements/filterState.svelte";
 
@@ -29,6 +30,19 @@
   const shown = $derived(filters.shown);
   const filtering = $derived(filters.filtering);
   const reqFilterRows = $derived(filters.rows);
+  // (WEB-76) the requirements as the table, or each one before and after; remembered apart from the preview switch (WEB-25)
+  let reqView = $state(stored("spec17.changesview"));
+  const sided = (r: any) => r.before || r.after;
+  const hasSides = $derived(!!view?.requirements.some(sided));
+  const asDiff = $derived(reqView === "diff" && hasSides);
+  // (WEB-77) a known requirement opens as a diff; a removed one, which has no page, shows its card in the diff view here
+  async function openRow(id: string) {
+    if (known.has(id)) return navigate(changedReq(id));
+    if (!view?.requirements.some((r: any) => r.id === id && sided(r))) return;
+    save("spec17.changesview", (reqView = "diff"));
+    await tick();
+    document.getElementById(`reqdiff-${id}`)?.scrollIntoView({ block: "center" });
+  }
   const toggleDiff = (p: string) => (diffs.open = diffs.open.includes(p) ? diffs.open.filter((x) => x !== p) : [...diffs.open, p]);
   const openDiffs = $derived(diffs.open);
   async function showDiff(path: string) {
@@ -52,7 +66,7 @@
     <Seg label="Compare with" hint="What the changes are measured against" options={[{ key: "head", label: "HEAD" }, { key: "base", label: history.base }, ...(scope.commit ? [{ key: "commit", label: scope.commit.slice(0, 7) }] : [])]} value={scope.commit ? "commit" : scope.ref === history.base ? "base" : "head"} onpick={(k) => filter({ ref: k === "base" ? history.base : undefined, commit: k === "commit" ? scope.commit : undefined })} />
   {/if}
   {#if !scope.commit}
-    <Seg label="Scope" hint="Staged, unstaged and untracked, or only the index" options={[{ key: "all", label: "staged + unstaged" }, { key: "staged", label: "staged only" }]} value={scope.staged ? "staged" : "all"} onpick={(k) => filter({ staged: k === "staged" ? "1" : undefined })} />
+    <Seg label="Scope" hint="Staged, unstaged and untracked, or only the index" options={[{ key: "all", label: "Staged + unstaged" }, { key: "staged", label: "Staged only" }]} value={scope.staged ? "staged" : "all"} onpick={(k) => filter({ staged: k === "staged" ? "1" : undefined })} />
     <label class="muted nowrap"><input type="checkbox" checked={scope.include_untracked && !scope.staged} disabled={scope.staged} onchange={(e) => filter({ untracked: e.currentTarget.checked ? undefined : "0" })} /> untracked files</label>
   {/if}
   <label class="muted nowrap"><input type="checkbox" checked={scope.ignore_whitespace} onchange={(e) => filter({ ws: e.currentTarget.checked ? "1" : undefined })} /> ignore whitespace</label>
@@ -84,15 +98,21 @@
   {@const direct = shown.filter(isDirect)}
   {@const indirect = shown.filter((r) => !isDirect(r))}
   {#snippet reqTable(rows: any[])}
-    <div class="req-list"><DataTable {rows} columns={reqCols} cell={reqCell} rowKey={(r) => r.id} onselect={(id, how) => how === "click" && id && known.has(id) && navigate(req(id))} value={reqVal} tone={(r: any) => (r.deleted ? "red" : edgeTone(r.state))} keys={false} /></div>
+    <div class="req-list"><DataTable {rows} columns={reqCols} cell={reqCell} rowKey={(r) => r.id} onselect={(id, how) => how === "click" && id && openRow(id)} value={reqVal} tone={(r: any) => (r.deleted ? "red" : edgeTone(r.state))} keys={false} /></div>
   {/snippet}
   <Section id="changes-requirements" title={`Requirements that may be affected${at}`} count={direct.length} tone={direct.length ? "accent" : undefined}>
+    {#if hasSides}<p><Seg label="View" nowrap hint="The affected requirements as a table, or what changed in each one" options={[{ key: "list", label: "List" }, { key: "diff", label: "Diff" }]} value={asDiff ? "diff" : "list"} onpick={(k) => save("spec17.changesview", (reqView = k))} /></p>{/if}
     {#if reqFilterRows.length || filtering}<Toolbar />{/if}
+    {#if asDiff}
+      {@const rows = shown.filter(sided)}
+      {#if rows.length}<ReqDiff {rows} />{:else}<p class="muted">No requirement with a changed spec matches the filters.</p>{/if}
+    {:else}
     {#if filtering && !shown.length}<p class="muted">No affected requirement matches the filters.</p>
     {:else if !direct.length && !filtering}<p class="muted">No requirement's bullet, tagged test or cited code differs from {view.commit ? "its parent" : view.reference}.</p>
     {:else if !direct.length}<p class="muted">No directly affected requirement matches the filters.</p>
     {:else}{@render reqTable(direct)}{/if}
     {#if indirect.length}<details class="indirect"><summary class="muted">{indirect.length} more reached only through tests that run the changed code (not edited themselves)</summary>{@render reqTable(indirect)}</details>{/if}
+    {/if}
     <p class="muted note">A changed file may affect a requirement; it does not say the requirement is done or its test passes. Evidence, not truth.</p>
   </Section>
   <Section id="changes-files" title={`Files${at}`} count={view.files.length} tone="accent">

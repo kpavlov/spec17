@@ -2,7 +2,7 @@
   import { untrack } from "svelte";
   import { call, embedded, onToolInput, read, watch } from "$lib/transport";
   import { parse } from "$lib/router";
-  import { nav, navigate, DOCS as docs } from "$lib/nav.svelte";
+  import { nav, navigate, plainReq, DOCS as docs } from "$lib/nav.svelte";
   import { data, load, loadCount } from "$lib/data.svelte";
   import { setupState, loadSetup } from "$lib/setup.svelte";
   import { filters, states, facets, facetShortcuts, clearReqFilters, selected, options, actionable, openFilterMenu } from "$lib/requirements/filterState.svelte";
@@ -99,7 +99,7 @@
           navigate({ ...route, [field]: next.key ? writeValues([JSON.parse(next.key)]) : undefined });
         }
         else if (filters.stateKeys.includes(states[+k - 1])) navigate({ ...route, state: states[+k - 1] === "all" ? undefined : states[+k - 1] });
-      } else if (e.key === "Escape" && route.id && (route.tab === "requirements" || route.tab === "overlap")) navigate({ ...route, id: undefined });
+      } else if (e.key === "Escape" && route.id && (route.tab === "requirements" || route.tab === "overlap")) navigate(route.tab === "requirements" ? plainReq(route) : { ...route, id: undefined });
       else if (e.key === "Escape" && route.path && route.tab === "tests") navigate({ ...route, path: undefined, line: undefined });
     };
     document.addEventListener("keydown", onkey);
@@ -147,11 +147,13 @@
 
   // a slower answer for an earlier scope (or load) must not replace a newer one
   let changesReq = 0;
+  // (WEB-77) a requirement opened from the Changes page keeps the scope compared there
+  const wantsScope = $derived(route.tab === "changes" || (route.tab === "requirements" && !data.defaultScope));
   $effect(() => {
-    if (route.tab !== "changes") return;
+    if (!wantsScope) return;
     void data.gen;
     const scope = data.scope, n = ++changesReq;
-    call("history", { ignore_whitespace: scope.ignore_whitespace, show_ignored: scope.show_ignored, show_all: scope.show_all }).then((r) => { if (n === changesReq) data.history = r.data; }).catch(() => { if (n === changesReq) data.history = null; });
+    if (route.tab === "changes") call("history", { ignore_whitespace: scope.ignore_whitespace, show_ignored: scope.show_ignored, show_all: scope.show_all }).then((r) => { if (n === changesReq) data.history = r.data; }).catch(() => { if (n === changesReq) data.history = null; });
     if (data.defaultScope) return;
     call("changes", scope).then((r) => { if (n === changesReq) data.custom = r.data; }).catch(() => { if (n === changesReq) data.custom = null; });
   });
