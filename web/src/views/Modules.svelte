@@ -28,7 +28,7 @@
   const onlyChanged = $derived(filters.onlyChanged);
   const showChanged = $derived(!!changes?.files.length || onlyChanged);
   const pickChanged = (k: string) => filter({ changed: k === "changed" ? "1" : undefined });
-  const VIEWS = [{ key: "list", label: "list" }, { key: "graph", label: "graph" }];
+  const VIEWS = [{ key: "list", label: "List" }, { key: "graph", label: "Graph" }];
   let showHidden = $state(stored("spec17.hidden") === "1");
   let modView = $state(stored("spec17.modules") === "graph" ? "graph" : "list");
 
@@ -127,7 +127,7 @@
             <td class="num"><a href={u({ tab: "tests", module: m.path })}>{m.tests}</a></td>
             <td class="num">{symbolsOf(m)}</td>
             <td class="num">{m.depends_on.length}</td>
-            <td>{#if m.path !== "."}<button type="button" class="ignore" title="Add /{m.path}/ to .spec17ignore" onclick={() => setHidden(m.path, true)}>ignore</button>{/if}</td>
+            <td>{#if m.path !== "."}<button type="button" class="ignore" title="Add /{m.path}/ to .spec17ignore" onclick={() => setHidden(m.path, true)}>Ignore</button>{/if}</td>
           </tr>
         {/each}
         {#if showHidden}
@@ -135,7 +135,7 @@
             <tr class="hidden-row">
               <td class="mono nowrap">{path}</td>
               <td class="muted" colspan="7">hidden by .spec17ignore</td>
-              <td><button type="button" class="ignore" title="Remove /{path}/ from .spec17ignore" onclick={() => setHidden(path, false)}>unhide</button></td>
+              <td><button type="button" class="ignore" title="Remove /{path}/ from .spec17ignore" onclick={() => setHidden(path, false)}>Unhide</button></td>
             </tr>
           {/each}
         {/if}

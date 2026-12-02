@@ -1,7 +1,7 @@
 //! What changed: the working tree against a git ref, or one commit, down to the requirement lines the diff hits, and the commits
 //! that are not on a base branch. Evidence of edits, not of "done". Needs git; without it these say "not checked".
 use crate::report::{Analysis, Row, chars};
-use crate::scan::{Project, id_key};
+use crate::scan::{Project, Spec, id_key};
 use indexmap::IndexMap;
 use regex::Regex;
 use serde::Serialize;
@@ -28,6 +28,18 @@ pub struct ChangeOpts {
     pub show_ignored: bool,
     /// Also files spec17 does not scan (kind `other`: lockfiles, UI code, …).
     pub show_all: bool,
+    /// Only requirements whose spec, test or src lines changed (any of those given; `kinds`); being reached by a test does not count. Empty: all.
+    pub kinds: Vec<String>,
+}
+
+// (SCAN-42)
+/// The change kinds a filter names: `spec`, `test`, `src` (`code` is the same as `src`), each once, in that order.
+pub fn kinds(names: &[String]) -> Result<Vec<String>, String> {
+    let names: Vec<String> = names.iter().flat_map(|n| n.split(',')).map(|n| n.trim().to_ascii_lowercase()).filter(|n| !n.is_empty()).map(|n| if n == "code" { "src".into() } else { n }).collect();
+    if let Some(bad) = names.iter().find(|n| !["spec", "test", "src"].contains(&n.as_str())) {
+        return Err(format!("{bad}: expected spec, test or src"));
+    }
+    Ok(["spec", "test", "src"].into_iter().filter(|k| names.iter().any(|n| n == k)).map(String::from).collect())
 }
 
 impl ChangeOpts {
@@ -256,6 +268,8 @@ pub struct Note {
     pub role: &'static str,
     pub action: &'static str,
     pub file: String,
+    /// Where the touched bullet, tag or citation is on the new side (WEB-75); none for one that is gone or only reached by a test.
+    pub line: Option<usize>,
     /// The removed bullet, for a requirement that is gone.
     text: Option<String>,
 }
@@ -311,6 +325,8 @@ pub struct ReqNote {
     /// spec: added, edited, removed; test: tag added, changed, tag removed; src: citation added, changed, citation removed
     pub action: String,
     pub file: String,
+    /// The first line in `file` this note is about: the bullet, tag or citation. None for a removed one, or a file only reached by a test.
+    pub line: Option<usize>,
 }
 
 #[derive(Debug, Serialize, schemars::JsonSchema)]
@@ -329,6 +345,10 @@ pub struct ReqChange {
     /// How it is touched: spec, test, src.
     pub changed: Vec<String>,
     pub notes: Vec<ReqNote>,
+    /// The requirement as its spec reads on the base side, when its spec lines changed; none for an added one.
+    pub before: Option<Spec>,
+    /// The same on the new side (the working tree, the index with `staged`, or the explained commit); none for a removed one.
+    pub after: Option<Spec>,
 }
 
 #[derive(Debug, Serialize, schemars::JsonSchema)]
@@ -392,9 +412,9 @@ pub struct History {
 }
 
 impl Analysis {
-    /// The new-side text of a file: the working tree, or the explained commit.
+    /// The new-side text of a file: the working tree, the index (`staged`), or the explained commit.
     fn new_lines(&self, o: &ChangeOpts, f: &str) -> Rc<Vec<String>> {
-        if o.commit.is_empty() {
+        if o.commit.is_empty() && !o.staged {
             return self.p.lines(f);
         }
         Rc::new(self.p.git(&["show", &format!("{}:{f}", o.commit)]).map(|t| crate::scan::clean(&t).lines().map(str::to_owned).collect()).unwrap_or_default())
@@ -404,6 +424,31 @@ impl Analysis {
     fn old_lines(&self, o: &ChangeOpts, f: &str) -> Vec<String> {
         let base = if o.commit.is_empty() { o.reference().to_string() } else { format!("{}^", o.commit) };
         self.p.git(&["show", &format!("{base}:{f}")]).map(|t| crate::scan::clean(&t).lines().map(str::to_owned).collect()).unwrap_or_default()
+    }
+
+    // (SCAN-41)
+    /// {id: requirement} of the base side and of the new side of the changed spec files, taken together so a moved bullet keeps its pair.
+    fn spec_sides(&self, o: &ChangeOpts, files: &[FileChange], kinds: &Kinds) -> [HashMap<String, Spec>; 2] {
+        let mut sides: [HashMap<String, Spec>; 2] = Default::default();
+        let mut add = |side: usize, file: &str, ls: &[String]| {
+            let gone = crate::scan::removed_lines(ls);
+            for (i, l) in ls.iter().enumerate().filter(|(i, _)| !gone[*i]) {
+                let Some(m) = crate::scan::LINE.head.captures(l).filter(|m| crate::scan::is_id(&m[1])) else { continue };
+                if let Ok(s) = self.p.spec_at(file, ls, i + 1, &m) {
+                    // ponytail: first definition wins, an OpenSpec change over its base as in `specs`; unchanged files are not read
+                    let delta = |p: &str| p.starts_with("openspec/changes/");
+                    if sides[side].get(&s.id).is_none_or(|was| delta(&s.file) && !delta(&was.file)) {
+                        sides[side].insert(s.id.clone(), s);
+                    }
+                }
+            }
+        };
+        for f in files.iter().filter(|f| kinds.roles(&f.path).contains(&"spec")) {
+            let old = f.old_path.as_deref().unwrap_or(&f.path);
+            add(0, old, &self.old_lines(o, old));
+            add(1, &f.path, &self.new_lines(o, &f.path));
+        }
+        sides
     }
 
     /// The text of a removed bullet line: what follows the ID, minus the level that opens it.
@@ -473,11 +518,13 @@ impl Analysis {
                         if !fresh && before.get(id) == now.get(id) {
                             continue;
                         }
-                        out[k].push(Note { id: id.clone(), role, action: if fresh { added } else { changed }, file: file.into(), text: None });
+                        // (WEB-75) a new tag is itself; an edit belongs to the nearest tag above it, as a unit without braces runs to the end of the file
+                        let line = if fresh { a } else { units.iter().filter(|u| u.0 == *id && (u.1 as i64) <= lo && u.2 as i64 >= lo).map(|u| u.1 as i64).max().unwrap_or(a) };
+                        out[k].push(Note { id: id.clone(), role, action: if fresh { added } else { changed }, file: file.into(), line: Some(line as usize), text: None });
                     }
                 }
                 for (id, text) in gone.into_iter().filter(|(id, _)| !present.contains(id.as_str())) {
-                    out[k].push(Note { id, role, action: removed, file: file.into(), text: Some(text) });
+                    out[k].push(Note { id, role, action: removed, file: file.into(), line: None, text: Some(text) });
                 }
             }
         }
@@ -586,26 +633,33 @@ impl Analysis {
                 reached.sort_by_key(|i| id_key(i));
                 for id in reached {
                     if !notes.iter().any(|n| n.id == *id && n.file == f.path) {
-                        notes.push(Note { id: id.clone(), role: "src", action: "reached by a test", file: f.path.clone(), text: None });
+                        notes.push(Note { id: id.clone(), role: "src", action: "reached by a test", file: f.path.clone(), line: None, text: None });
                     }
                 }
             }
         }
         let mut ids: Vec<&str> = notes.iter().map(|n| n.id.as_str()).collect::<HashSet<_>>().into_iter().collect();
         ids.sort_by_key(|i| id_key(i));
+        // (SCAN-42) its own lines changed in one of the kinds asked for
+        if !o.kinds.is_empty() {
+            ids.retain(|id| notes.iter().any(|n| n.id == *id && n.action != "reached by a test" && o.kinds.iter().any(|k| k == n.role)));
+        }
+        let [mut before, mut after] = self.spec_sides(o, &files, &kinds);
         let requirements = ids.into_iter().map(|id| {
             let mine: Vec<&Note> = notes.iter().filter(|n| n.id == id).collect();
             let mut seen = HashSet::new();
-            let notes = mine.iter().filter(|n| seen.insert((n.role, n.action, &n.file))).map(|n| ReqNote { role: n.role.into(), action: n.action.into(), file: n.file.clone() }).collect();
+            let notes = mine.iter().filter(|n| seen.insert((n.role, n.action, &n.file))).map(|n| ReqNote { role: n.role.into(), action: n.action.into(), file: n.file.clone(), line: n.line }).collect();
             let changed = roles_of(mine.iter().copied(), id);
+            // only a requirement whose spec lines changed carries its two sides
+            let (before, after) = if changed.iter().any(|r| r == "spec") { (before.remove(id), after.remove(id)) } else { (None, None) };
             if self.s.contains_key(id) {
                 let Row { state, level, text, priority, effort, file, line, .. } = self.requirement_row(id);
-                return ReqChange { id: id.into(), deleted: false, state, level, text, priority, effort, file, line, changed, notes };
+                return ReqChange { id: id.into(), deleted: false, state, level, text, priority, effort, file, line, changed, notes, before, after };
             }
             let gone = mine.iter().find(|n| n.role == "spec" && n.action == "removed");
             ReqChange {
                 id: id.into(), deleted: gone.is_some(), state: if gone.is_some() { "deleted" } else { "unknown" }.into(), level: String::new(),
-                text: gone.and_then(|n| n.text.as_deref()).map(|t| self.bullet_text(t)).unwrap_or_default(), priority: None, effort: None, file: gone.map(|n| n.file.clone()).unwrap_or_default(), line: 0, changed, notes,
+                text: gone.and_then(|n| n.text.as_deref()).map(|t| self.bullet_text(t)).unwrap_or_default(), priority: None, effort: None, file: gone.map(|n| n.file.clone()).unwrap_or_default(), line: 0, changed, notes, before, after,
             }
         }).collect();
         let files = files.into_iter().filter_map(|f| {

@@ -23,11 +23,11 @@
   const onlyChanged = $derived(filters.onlyChanged);
   const showChanged = $derived(!!changes?.files.length || onlyChanged);
   const pickChanged = (k: string) => filter({ changed: k === "changed" ? "1" : undefined });
-  const testOpts = $derived(["all", "tagged", "untagged"].map((k) => ({ key: k, label: k, count: tcounts[k] })));
+  const testOpts = $derived(["all", "tagged", "untagged"].map((k) => ({ key: k, label: k[0].toUpperCase() + k.slice(1), count: tcounts[k] })));
   // (WEB-62) one chip per active filter
   const chips = $derived([
-    ...(stateFilter !== "all" ? [{ key: "state", label: stateFilter, remove: () => filter({ state: "all" }) }] : []),
-    ...(onlyChanged ? [{ key: "changed", label: "changed", remove: () => filter({ changed: undefined }) }] : []),
+    ...(stateFilter !== "all" ? [{ key: "state", label: stateFilter[0].toUpperCase() + stateFilter.slice(1), remove: () => filter({ state: "all" }) }] : []),
+    ...(onlyChanged ? [{ key: "changed", label: "Changed", remove: () => filter({ changed: undefined }) }] : []),
     ...(route.module ? [{ key: "module", label: route.module, remove: () => filter({ module: undefined }) }] : []),
   ]);
   const activeTestFilters = $derived(chips.length);

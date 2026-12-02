@@ -31,10 +31,17 @@ export function pickValue(values: Value[], value: Value, additive: boolean): Val
 export function matches(values: Value[], value: Value): boolean {
   return !values.length || values.includes(value);
 }
+// a row with several values (the kinds it changed in) matches when one of them is selected
+export const matchesAny = (selected: Value[], values: Value[]) => !selected.length || values.some((v) => selected.includes(v));
+
+// (WEB-78) the kinds a change record touched with its own lines (spec, test, src, in that order); reached by a test does not count
+export const changeKinds = (r?: { notes?: { role: string; action: string }[] }): string[] =>
+  ["spec", "test", "src"].filter((k) => r?.notes?.some((n) => n.role === k && n.action !== "reached by a test"));
 
 // (WEB-70) `state:none level:must text`: the words that name a facet and one of its `choices` (facet → values), and the text left over.
 function wordValue(key: string, word: string, choices: Record<string, Value[]>): Value | undefined {
   if (!Object.hasOwn(choices, key)) return undefined;
+  if (key === "changed" && ["spec", "text", "test", "tests", "src", "code"].includes(word)) return ({ text: "spec", code: "src", tests: "test" } as Record<string, string>)[word] ?? word;
   const flag = key === "changed" || key === "reviewed";
   if (flag) return word === "yes" ? "1" : word === "no" ? "0" : undefined;
   if (word === "none" && (key === "priority" || key === "effort")) return null;

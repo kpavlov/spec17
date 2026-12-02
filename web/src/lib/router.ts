@@ -1,13 +1,14 @@
 // The URL is the state: every view and selection round-trips through parse/format, so back/forward, reload and shared links work.
 //   /  (the dashboard; /report still works)   /requirements[/DOC-25][?state=none&level=MUST&q=text]   /requirements?view=docs[&file=04-documents.md&id=DOC-25] (the spec documents)   /modules[?module=core&q=text]   /tests[?requirement_id=DOC-25&module=core&state=tagged&q=text]
 //   /code?path=RunSolo/RunSolo/A.swift&line=12
+//   /requirements/DOC-25?diff=1[&ref=…&commit=…&staged=1] the preview as a diff, in that comparison
 //   /overlap[?id=DOC-25]   /uncovered[?id=…]   /settings
 //   /changes[?staged=1&untracked=0&ref=main&commit=SHA&ws=1&ignored=1&all=1]      ?changed=1 on requirements, tests and modules: only what the working tree changed   ?reviewed=0 on requirements: only the unreviewed ones
 // File names go in the query, not the path, so a dev server never mistakes `x.md` or `A.swift` for a static file.
 export const TABS = ["dashboard", "changes", "requirements", "modules", "tests", "overlap", "uncovered", "settings"] as const;
 export type Tab = (typeof TABS)[number] | "code";
 
-export type Route = { tab: Tab; id?: string; file?: string; path?: string; line?: number; view?: string; state?: string; level?: string; priority?: string; effort?: string; q?: string; module?: string; requirementId?: string; changed?: string; reviewed?: string; staged?: string; untracked?: string; ref?: string; commit?: string; ws?: string; ignored?: string; all?: string };
+export type Route = { tab: Tab; id?: string; file?: string; path?: string; line?: number; view?: string; state?: string; level?: string; priority?: string; effort?: string; q?: string; module?: string; requirementId?: string; changed?: string; reviewed?: string; staged?: string; untracked?: string; ref?: string; commit?: string; ws?: string; ignored?: string; all?: string; diff?: string };
 
 export function parse(url: URL): Route {
   const [raw, second] = url.pathname.split("/").filter(Boolean).map(decodeURIComponent);
@@ -39,6 +40,7 @@ export function parse(url: URL): Route {
     ws: p.get("ws") ?? undefined,
     ignored: p.get("ignored") ?? undefined,
     all: p.get("all") ?? undefined,
+    diff: p.get("diff") ?? undefined,
   };
 }
 
@@ -66,6 +68,7 @@ export function format(r: Route): string {
   put("ws", r.ws);
   put("ignored", r.ignored);
   put("all", r.all);
+  put("diff", r.diff);
   const path = (r.tab === "dashboard" ? "/" : `/${r.tab}`) + (r.tab === "requirements" && r.id ? `/${encodeURIComponent(r.id)}` : "");
   const s = q.toString();
   return s ? `${path}?${s}` : path;

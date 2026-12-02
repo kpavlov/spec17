@@ -6,8 +6,9 @@
   import RequirementBadges from "$lib/requirements/RequirementBadges.svelte";
   import ViewSwitch from "$lib/layout/ViewSwitch.svelte";
   import DiffView from "$lib/views/DiffView.svelte";
-  import { preview } from "$lib/layout/layout.svelte";
-  import { nav, u, doc } from "$lib/nav.svelte";
+  import ReqDiff from "$lib/views/ReqDiff.svelte";
+  import { preview, setView } from "$lib/layout/layout.svelte";
+  import { nav, u, doc, filter, plainReq } from "$lib/nav.svelte";
   import { data, blameKey, wantBlame } from "$lib/data.svelte";
 
   // the trace of the selected requirement; `float` is the card beside the Overlap page, outside a split
@@ -18,11 +19,23 @@
   const commits = $derived(data.commits);
   const blame = $derived(data.blame);
   const gen = $derived(data.gen);
-  // (WEB-25) the preview of a changed item shows the diff when the remembered view is "diff"
-  const diffOn = (changed: boolean) => changed && preview.view === "diff";
+  // (WEB-25) the preview of a changed item shows the diff when the remembered view is "diff", or (WEB-77) when the URL asks;
+  // a pick drops what the URL asked for and is remembered
+  const shown = $derived(route.diff ? "diff" : preview.view);
+  const pick = (v: string) => { setView(v); if (route.diff) filter({ diff: undefined }); };
+  const diffOn = (changed: boolean) => changed && shown === "diff";
   // the changed files behind a requirement: its spec file when the bullet was edited, and its tests and citing sources that changed
-  const reqFiles = (t: any, kinds: string[] = []) => [...new Set<string>([...(kinds.includes("spec") && t.spec ? [t.spec.file] : []), ...(t.tests ?? []).map((x: any) => x.file), ...(t.source_cites ?? []).map((x: any) => x.file)].filter((f) => data.fileOf.has(f)))];
-  const reqKinds = $derived(data.reqKinds);
+  const reqFiles = (t: any, kinds: string[] = []) => [...new Set<string>([...(kinds.includes("spec") && t.spec ? [t.spec.file] : []), ...(t.tests ?? []).map((x: any) => x.file), ...(t.source_cites ?? []).map((x: any) => x.file)].filter(Boolean))];
+  // (WEB-77) what `changes` says about this requirement in the compared scope: its two sides, and the files noted for it
+  const changed = $derived<any>(data.view?.requirements.find((r: any) => r.id === trace?.data?.id));
+  const sides = $derived(!!(changed?.before || changed?.after));
+  const diffFiles = (t: any) => {
+    const inView = new Set((data.view?.files ?? []).map((f: any) => f.path));
+    const all = new Set<string>([...reqFiles(t, changed?.changed), ...(changed?.notes ?? []).map((n: any) => n.file)]);
+    // its spec is compared as a requirement, not as a file
+    return [...all].filter((f) => inView.has(f) && !(sides && f === t.spec?.file));
+  };
+  const against = $derived(data.scope.commit ? `in commit ${data.scope.commit.slice(0, 7)}` : `against ${data.scope.ref || "HEAD"}`);
   $effect(() => { void data.gen; const t = data.trace?.data?.tests; if (t?.length) untrack(() => wantBlame(t)); });
 </script>
 
@@ -32,12 +45,13 @@
       <p class="muted empty">Loading requirement…</p>
     {:else}
     {@const sp = trace.data?.spec}
-    <PaneHead title={trace.data.id} close={u({ ...route, id: undefined })}><RequirementBadges level={sp?.level} state={byId.get(trace.data.id)?.state} priority={sp?.priority} effort={sp?.effort} /></PaneHead>
-    {@const dfiles = reqFiles(trace.data, reqKinds.get(trace.data.id))}
-    {#if dfiles.length}<p><ViewSwitch n={dfiles.length} /></p>{/if}
-    {#if diffOn(dfiles.length > 0)}
-      <DiffView paths={dfiles} {gen} href={(p) => u({ tab: "code", path: p })} />
-      <p class="muted note">What changed against HEAD in the files that spec, tag or cite this requirement. Evidence of edits, not that it is done.</p>
+    <PaneHead title={trace.data.id} close={u(route.tab === "requirements" ? plainReq(route) : { ...route, id: undefined })}><RequirementBadges level={sp?.level} state={byId.get(trace.data.id)?.state} priority={sp?.priority} effort={sp?.effort} /></PaneHead>
+    {@const dfiles = diffFiles(trace.data)}
+    {#if sides || dfiles.length}<p><ViewSwitch n={dfiles.length} value={shown} onpick={pick} /></p>{/if}
+    {#if diffOn(sides || dfiles.length > 0)}
+      {#if sides}<ReqDiff rows={[changed]} link={false} />{:else}<p class="muted">No change to its spec text.</p>{/if}
+      {#if dfiles.length}<DiffView paths={dfiles} {gen} scope={data.scope} href={(p) => u({ tab: "code", path: p })} />{/if}
+      <p class="muted note">What changed {against} in this requirement and in the files noted for it. Evidence of edits, not that it is done.</p>
     {:else}
     {#if sp}
       <p class="muted mono nowrap"><a href={u(doc(sp.file, trace.data.id))}>{sp.file}:{sp.line}</a></p>
@@ -54,7 +68,7 @@
     {/if}
     {#if trace.data.related?.length}
       <h3 class="preview-section">Related code ({trace.data.related_total})</h3>
-      <ul class="refs">{#each trace.data.related as r}<li><a class="mono nowrap" href={u({ tab: "code", path: r.file })}>{r.file}</a> <span class="muted">{r.types.join(", ")}{r.cites ? " · cites it" : ""}</span></li>{/each}</ul>
+      <ul class="refs">{#each trace.data.related as r}<li><a class="mono nowrap" href={u({ tab: "code", path: r.file, line: r.line })}>{r.file}:{r.line}</a> <span class="muted">{r.types.join(", ")}{r.cites ? " · cites it" : ""}</span></li>{/each}</ul>
     {/if}
     <details class="plain"><summary class="muted">plain text</summary><pre>{trace.text}</pre></details>
     <p class="muted note">Evidence, not truth.</p>

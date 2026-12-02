@@ -25,6 +25,13 @@ export function navigate(r: Route, replace = false) {
 export const filter = (patch: Partial<Route>) => navigate(Object.assign(nav.route, patch), true);
 
 export const req = (id: string): Route => ({ tab: "requirements", id });
+// (WEB-77) a requirement opened from the Changes page: its preview as a diff, against the scope compared there
+// the route without what `changedReq` added: selecting another requirement or closing the preview goes back to the plain list
+export const plainReq = (r: Route, id?: string): Route => ({ ...r, id, diff: undefined, ref: undefined, commit: undefined, staged: undefined, untracked: undefined, ws: undefined, ignored: undefined, all: undefined });
+export const changedReq = (id: string): Route => {
+  const { ref, commit, staged, untracked, ws, ignored, all } = nav.route;
+  return { ...req(id), diff: "1", ref, commit, staged, untracked, ws, ignored, all };
+};
 // a spec document (the Documents view of Requirements), optionally at one requirement
 export const doc = (file?: string, id?: string, changed?: string): Route => ({ tab: "requirements", view: "docs", file, id, changed });
 export const withId = (tab: Route["tab"], id: string): Route => ({ tab, id });

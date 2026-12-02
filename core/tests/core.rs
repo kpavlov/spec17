@@ -1409,3 +1409,101 @@ fn a_requirement_changes_only_when_its_text_differs_from_the_base() {
     let c = Analysis::load(Some(&d)).unwrap().changes(&ChangeOpts::default()).unwrap();
     assert_eq!(c.requirements.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), ["REA-02", "REA-03"], "{c:?}");
 }
+
+#[doc = "[SCAN-18]"]
+#[test]
+fn a_change_note_names_the_line_of_the_exact_test() {
+    use spec17_core::ChangeOpts;
+    let d = scratch("noteline");
+    write(&d, "spec17.json", r#"{"src":["src"],"tests":["tests"],"ext":["kt"]}"#);
+    write(&d, "specs/a.md", "- **NLN-01** MUST — one.\n");
+    let one = "// [NLN\\x2D01]\nfun t1() {\n    check(1)\n}\n".replace("\\x2D", "-");
+    write(&d, "tests/AT.kt", &one);
+    let git = |a: &[&str]| assert!(std::process::Command::new("git").args(["-c", "user.name=t", "-c", "user.email=t@t"]).args(a).current_dir(&d).output().unwrap().status.success(), "{a:?}");
+    git(&["init", "-q"]);
+    git(&["add", "."]);
+    git(&["commit", "-qm", "x"]);
+    write(&d, "tests/AT.kt", &format!("{one}\n{}", one.replace("t1", "t2")));
+    let c = Analysis::load(Some(&d)).unwrap().changes(&ChangeOpts::default()).unwrap();
+    let lines: Vec<_> = c.requirements[0].notes.iter().map(|n| (n.action.as_str(), n.line)).collect();
+    assert_eq!(lines, [("tag added", Some(6))], "{c:?}");
+
+    // without braces a unit runs to the end of the file: an edit still belongs to the nearest tag above it
+    let d = scratch("noteline-py");
+    write(&d, "spec17.json", r#"{"src":["src"],"tests":["tests"],"ext":["py"]}"#);
+    write(&d, "specs/a.md", "- **NLN-01** MUST — one.\n");
+    let py = |b: &str| format!("# [NLN\\x2D01]\ndef test_one():\n    assert 1\n\n# [NLN\\x2D01]\ndef test_two():\n    assert {b}\n").replace("\\x2D", "-");
+    write(&d, "tests/a_test.py", &py("2"));
+    let git = |a: &[&str]| assert!(std::process::Command::new("git").args(["-c", "user.name=t", "-c", "user.email=t@t"]).args(a).current_dir(&d).output().unwrap().status.success(), "{a:?}");
+    git(&["init", "-q"]);
+    git(&["add", "."]);
+    git(&["commit", "-qm", "x"]);
+    write(&d, "tests/a_test.py", &py("3"));
+    let c = Analysis::load(Some(&d)).unwrap().changes(&ChangeOpts::default()).unwrap();
+    let lines: Vec<_> = c.requirements[0].notes.iter().map(|n| (n.action.as_str(), n.line)).collect();
+    assert_eq!(lines, [("changed", Some(5))], "{c:?}");
+}
+
+#[doc = "[SCAN-41]"]
+#[test]
+fn a_changed_requirement_carries_its_old_and_new_model() {
+    use spec17_core::ChangeOpts;
+    let d = scratch("sides");
+    write(&d, "spec17.json", r#"{"src":["src"],"tests":["tests"],"ext":["kt"]}"#);
+    write(&d, "specs/a.md", "- **SID-01** MUST — one\n  wrapped.\n- **SID-02** MAY — gone.\n- **SID-04** MAY — moves.\n");
+    let git = |a: &[&str]| assert!(std::process::Command::new("git").args(["-c", "user.name=t", "-c", "user.email=t@t"]).args(a).current_dir(&d).output().unwrap().status.success(), "{a:?}");
+    git(&["init", "-q"]);
+    git(&["add", "."]);
+    git(&["commit", "-qm", "x"]);
+    write(&d, "specs/a.md", "- **SID-01** SHOULD — uno\n  wrapped.\n- **SID-03** MUST — new.\n");
+    write(&d, "specs/b.md", "- **SID-04** MAY — moves.\n");
+    let sides = |o: &ChangeOpts| -> Vec<String> {
+        let show = |s: &Option<spec17_core::scan::Spec>| s.as_ref().map_or("-".into(), |s| format!("{} {} {}", s.file, s.level, s.text));
+        Analysis::load(Some(&d)).unwrap().changes(o).unwrap().requirements.iter().map(|r| format!("{}: {} | {}", r.id, show(&r.before), show(&r.after))).collect()
+    };
+    let want = [
+        "SID-01: specs/a.md MUST one wrapped. | specs/a.md SHOULD uno wrapped.",
+        "SID-02: specs/a.md MAY gone. | -",
+        "SID-03: - | specs/a.md MUST new.",
+        "SID-04: specs/a.md MAY moves. | specs/b.md MAY moves.",
+    ];
+    assert_eq!(sides(&ChangeOpts::default()), want);
+    // staged: the new side is the index, not the later edit in the working tree
+    git(&["add", "."]);
+    write(&d, "specs/a.md", "- **SID-01** MAY — later.\n  wrapped.\n- **SID-03** MUST — new.\n");
+    assert_eq!(sides(&ChangeOpts { staged: true, ..Default::default() }), want);
+    // an explained commit: both sides come from git, whatever the working tree says
+    git(&["commit", "-qm", "y"]);
+    assert_eq!(sides(&ChangeOpts { commit: "HEAD".into(), ..Default::default() }), want);
+}
+
+#[doc = "[SCAN-42]"]
+#[test]
+fn changes_and_status_filter_requirements_by_what_changed() {
+    use spec17_core::{ChangeOpts, StatusOpts};
+    let d = scratch("kinds");
+    write(&d, "spec17.json", r#"{"src":["src"],"tests":["tests"],"ext":["kt"]}"#);
+    write(&d, "specs/a.md", "- **KND-01** MUST — one.\n- **KND-02** MUST — two.\n- **KND-03** MUST — three.\n");
+    let test = |b: &str| format!("// [KND\\x2D02]\nfun t() {{\n    check({b})\n}}\n").replace("\\x2D", "-");
+    let src = |b: &str| format!("// (KND\\x2D03)\nfun f() {{\n    return {b}\n}}\n").replace("\\x2D", "-");
+    write(&d, "tests/AT.kt", &test("1"));
+    write(&d, "src/A.kt", &src("1"));
+    let git = |a: &[&str]| assert!(std::process::Command::new("git").args(["-c", "user.name=t", "-c", "user.email=t@t"]).args(a).current_dir(&d).output().unwrap().status.success(), "{a:?}");
+    git(&["init", "-q"]);
+    git(&["add", "."]);
+    git(&["commit", "-qm", "x"]);
+    write(&d, "specs/a.md", "- **KND-01** MUST — one, edited.\n- **KND-02** MUST — two.\n- **KND-03** MUST — three.\n");
+    write(&d, "tests/AT.kt", &test("2"));
+    write(&d, "src/A.kt", &src("2"));
+    let a = Analysis::load(Some(&d)).unwrap();
+    let kinds = |k: &str| spec17_core::changes::kinds(&[k.to_string()]).unwrap();
+    let changes = |k: &str| a.changes(&ChangeOpts { kinds: kinds(k), ..Default::default() }).unwrap().requirements.iter().map(|r| r.id.clone()).collect::<Vec<_>>();
+    let status = |k: &str| a.status(&StatusOpts { changed_kind: kinds(k), ..Default::default() }).unwrap().rows.iter().map(|r| r.id.clone()).collect::<Vec<_>>();
+    assert_eq!(changes(""), ["KND-01", "KND-02", "KND-03"]);
+    assert_eq!(changes("spec"), ["KND-01"]);
+    assert_eq!(changes("test,code"), ["KND-02", "KND-03"]);
+    // a kind alone implies the working tree against HEAD
+    assert_eq!(status("spec"), ["KND-01"]);
+    assert_eq!(status("src"), ["KND-03"]);
+    assert!(spec17_core::changes::kinds(&["docs".into()]).is_err());
+}
