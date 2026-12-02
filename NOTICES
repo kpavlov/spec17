@@ -666,7 +666,7 @@ SOFTWARE.
 * regex 1.13.2 (MIT OR Apache-2.0) https://github.com/rust-lang/regex
 * regex-automata 0.4.19 (MIT OR Apache-2.0) https://github.com/rust-lang/regex
 * regex-syntax 0.8.12 (MIT OR Apache-2.0) https://github.com/rust-lang/regex
-* sha2 0.11.2 (MIT OR Apache-2.0) https://github.com/RustCrypto/hashes
+* sha2 0.11.3 (MIT OR Apache-2.0) https://github.com/RustCrypto/hashes
 * signal-hook-registry 1.4.8 (MIT OR Apache-2.0) https://github.com/vorner/signal-hook
 * smallvec 1.16.6 (MIT OR Apache-2.0) https://github.com/smallvec/smallvec
 * socket2 0.6.5 (MIT OR Apache-2.0) https://github.com/rust-lang/socket2
@@ -4595,8 +4595,8 @@ THE SOFTWARE.
 
 ------------------------------------------------------------------------------
 
-* rmcp 3.12.0 (Apache-2.0) https://github.com/modelcontextprotocol/rust-sdk/
-* rmcp-macros 3.12.0 (Apache-2.0) https://github.com/modelcontextprotocol/rust-sdk/
+* rmcp 3.12.1 (Apache-2.0) https://github.com/modelcontextprotocol/rust-sdk/
+* rmcp-macros 3.12.1 (Apache-2.0) https://github.com/modelcontextprotocol/rust-sdk/
 
 The MCP project is undergoing a licensing transition from the MIT License to the Apache License, Version 2.0 ("Apache-2.0"). All new code and specification contributions to the project are licensed under Apache-2.0. Documentation contributions (excluding specifications) are licensed under CC-BY-4.0.
 
@@ -4957,7 +4957,7 @@ DEALINGS IN THE SOFTWARE.
 
 ------------------------------------------------------------------------------
 
-* sha2 0.11.2 (MIT OR Apache-2.0) https://github.com/RustCrypto/hashes
+* sha2 0.11.3 (MIT OR Apache-2.0) https://github.com/RustCrypto/hashes
 
 Copyright (c) 2016-2026 The RustCrypto Project Developers
 Copyright (c) 2016 Artyom Pavlov
@@ -6481,7 +6481,7 @@ SOFTWARE.
 
 ------------------------------------------------------------------------------
 
-* svelte 5.59.2 (MIT) git+https://github.com/sveltejs/svelte.git
+* svelte 5.60.0 (MIT) git+https://github.com/sveltejs/svelte.git
 
 Copyright (c) 2016-2026 [Svelte Contributors](https://github.com/sveltejs/svelte/graphs/contributors)
 
