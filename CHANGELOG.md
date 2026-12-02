@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.7.0
+
+### Added
+
+- Show requirement changes as a diff: the old and new text compared word by word, and each changed field (level, priority, effort, mark, check mark, file) as old → new. Switch the Changes requirements section between list and diff; opening a requirement from Changes shows its diff in the preview.
+- `changes` returns `before` and `after` for each requirement whose spec lines changed.
+- Filter `changes` and `status` by what changed in a requirement: `changed_kind` in MCP, `--changed-kind spec,test,src` (or `code`) in the CLI.
+- Name source lines in `changes` notes and related code, and open dashboard links to a requirement's tests and code at that line.
+
+### Changed
+
+- The dashboard's Changed filter picks All, Text, Code, Tests or Nothing, and several kinds at once; the search box takes `changed:text`, `changed:code` and `changed:tests`.
+- Use sentence case for button, toggle and filter labels.
+- Show a disabled review checkbox, instead of a dot, on a requirement that has uncommitted lines.
+
+### Fixed
+
+- `changes` with `staged` reads the new side from the index, not the working tree.
+
 ## 0.6.0
 
 ### Changed
