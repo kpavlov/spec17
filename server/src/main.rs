@@ -1,3 +1,4 @@
+mod color;
 mod doctor;
 mod frontend;
 mod mcp;
@@ -105,10 +106,10 @@ enum Cmd {
         #[arg(long, value_delimiter = ',', value_name = "KINDS")]
         changed_kind: Vec<String>,
     },
-    /// Unified diff of one changed file, with the requirements each hunk touches.
+    /// Unified diff of the changed spec files, or of one changed file, with the requirements each hunk touches.
     Diff {
-        /// Repo-relative path of a file `changes` lists.
-        path: String,
+        /// Repo-relative path of a file `changes` lists; without it, every changed spec file.
+        path: Option<String>,
         #[command(flatten)]
         c: ChangeArgs,
     },
@@ -352,7 +353,7 @@ fn serve(root: Option<PathBuf>, port: u16, ui_port: Option<u16>, no_open: bool, 
         }
         // (API-21) (API-23)
         if !stdio_mcp {
-            eprintln!("spec17 {LONG_VERSION}\n\n  workspace {}", root.display());
+            anstream::eprintln!("{}\n\n  workspace {}", color::paint(&format!("spec17 {LONG_VERSION}")), root.display());
             if !no_ui {
                 eprintln!("  dashboard {}", state.dashboard);
             }
@@ -360,7 +361,10 @@ fn serve(root: Option<PathBuf>, port: u16, ui_port: Option<u16>, no_open: bool, 
                 eprintln!("  mcp       http://127.0.0.1:{port}/mcp");
                 let setup_ui = if no_ui { "" } else { "  (or use Settings in the dashboard)" };
                 match skill::status(Some(&root), port) {
-                    Ok(st) => skill::suggestions(&st).iter().for_each(|t| eprintln!("  setup     {t}{setup_ui}")),
+                    Ok(st) => skill::suggestions(&st).iter().for_each(|t| {
+                        let text = format!("  setup     {t}{setup_ui}\n");
+                        if anstream::AutoStream::choice(&std::io::stderr()) == anstream::ColorChoice::Never { eprint!("{text}") } else { anstream::eprint!("{}", color::paint(&text)) }
+                    }),
                     Err(e) => eprintln!("  setup     could not check the install: {e}"),
                 }
             }
@@ -410,13 +414,44 @@ fn serve(root: Option<PathBuf>, port: u16, ui_port: Option<u16>, no_open: bool, 
     result
 }
 
+// (API-26) Preserve escape sequences already present in the text when colour is off.
+fn print_colored(text: &str, paint: fn(&str) -> String) {
+    if anstream::AutoStream::choice(&std::io::stdout()) == anstream::ColorChoice::Never { print!("{text}") } else { anstream::print!("{}", paint(text)) }
+}
+
+fn print_text(text: &str) {
+    print_colored(text, color::paint);
+}
+
+fn print_lines(lines: &[String]) {
+    lines.iter().for_each(|l| print_text(&format!("{l}\n")));
+}
+
 /// `port` = install, `None` = uninstall.
 fn install(root: Option<&std::path::Path>, global: bool, port: Option<u16>, only: Option<skill::InstallPart>) -> Result<u8, String> {
-    skill::apply(root, global, port, only, skill::McpTransport::Http)?.iter().for_each(|l| println!("{l}"));
+    print_lines(&skill::apply(root, global, port, only, skill::McpTransport::Http)?);
     if port.is_some() {
-        println!("next   spec17   # starts the MCP server and dashboard the skill talks to");
+        print_lines(&["next   spec17   # starts the MCP server and dashboard the skill talks to".into()]);
     }
     Ok(0)
+}
+
+// (API-27) `diff` without a path: the `diff` tool for each spec file `changes` lists
+// ponytail: every `ops::call` loads the analysis again; share one `Analysis` if many changed spec files make it slow
+fn spec_diffs(root: Option<&std::path::Path>, opts: serde_json::Value) -> Result<(String, serde_json::Value), String> {
+    let call = |name: &str, args: &serde_json::Value| ops::call(root, name, args, "", DEFAULT_PORT).map_err(|e| e.to_string());
+    let (_, changes) = call("changes", &opts)?;
+    let (mut text, mut diffs) = (String::new(), vec![]);
+    for f in changes["files"].as_array().into_iter().flatten().filter(|f| f["kind"] == "spec") {
+        let (t, d) = call("diff", &json!({"path": f["path"]}).merged(opts.clone()))?;
+        text += &t;
+        diffs.push(d);
+    }
+    if diffs.is_empty() {
+        let what = changes["commit"].as_str().map_or_else(|| format!("against {}", changes["reference"].as_str().unwrap_or("HEAD")), |c| format!("in commit {c}"));
+        text = format!("no spec files changed {what}\n");
+    }
+    Ok((text, diffs.into()))
 }
 
 fn run(cli: Cli) -> Result<u8, String> {
@@ -432,13 +467,18 @@ fn run(cli: Cli) -> Result<u8, String> {
                 eprint!("{}", doctor::index(cli.root.as_deref(), action)?);
                 checks = doctor::run(cli.root.as_deref(), port);
             }
-            if cli.json { println!("{}", serde_json::to_string_pretty(&checks).unwrap()) } else { print!("{}", doctor::text(&checks)) }
+            if cli.json { println!("{}", serde_json::to_string_pretty(&checks).unwrap()) } else { print_text(&doctor::text(&checks)) }
             return Ok(u8::from(checks.iter().any(|k| k.level == "fail")));
         }
-        Cmd::Install { codegraph: true, .. } => { skill::apply_codegraph(cli.root.as_deref(), true)?.iter().for_each(|l| println!("{l}")); return Ok(0) }
-        Cmd::Uninstall { codegraph: true, .. } => { skill::apply_codegraph(cli.root.as_deref(), false)?.iter().for_each(|l| println!("{l}")); return Ok(0) }
+        Cmd::Install { codegraph: true, .. } => { print_lines(&skill::apply_codegraph(cli.root.as_deref(), true)?); return Ok(0) }
+        Cmd::Uninstall { codegraph: true, .. } => { print_lines(&skill::apply_codegraph(cli.root.as_deref(), false)?); return Ok(0) }
         Cmd::Install { global, port, .. } => return install(cli.root.as_deref(), global, Some(port), None),
         Cmd::Uninstall { global, only, .. } => return install(cli.root.as_deref(), global, None, only),
+        Cmd::Diff { path: None, ref c } => {
+            let (text, data) = spec_diffs(cli.root.as_deref(), c.json())?;
+            if cli.json { println!("{}", serde_json::to_string_pretty(&data).unwrap()) } else { print_colored(&text, color::paint_diff) }
+            return Ok(0);
+        }
         _ => {}
     }
     // (API-14) the CLI is one more client of the tools: what MCP returns, printed
@@ -468,7 +508,7 @@ fn run(cli: Cli) -> Result<u8, String> {
     };
     // `overlap --json` has always printed the rows themselves
     let data = if name == "overlap" { data["rows"].clone() } else { data };
-    if cli.json { println!("{}", serde_json::to_string_pretty(&data).unwrap()) } else { print!("{text}") }
+    if cli.json { println!("{}", serde_json::to_string_pretty(&data).unwrap()) } else if name == "diff" { print_colored(&text, color::paint_diff) } else { print_text(&text) }
     if let Cmd::Trace { codegraph: true, .. } = cmd && let Some(q) = data["query"].as_str().filter(|q| !q.is_empty()) {
         let root = spec17_core::scan::Project::open(cli.root.as_deref())?.root;
         let _ = std::process::Command::new("codegraph").args(["explore", q]).current_dir(root).status();
@@ -603,6 +643,32 @@ mod tests {
         }
         assert_eq!(go(&["trace", "NOPE-1"]), Ok(1));
         assert!(go(&["diff", "nope.md"]).is_err(), "a file `changes` does not list is refused");
+    }
+
+    #[doc = "[API-27]"]
+    #[test]
+    fn diff_without_a_path_shows_the_changed_spec_files() {
+        let d = std::env::temp_dir().join(format!("spec17-specdiff-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("specs")).unwrap();
+        let write = |f: &str, t: &str| std::fs::write(d.join(f), t).unwrap();
+        write("specs/01-a.md", "- **AAA-01** MUST — one.\n");
+        write("specs/02-b.md", "- **BBB-01** MUST — one.\n");
+        write("main.rs", "fn main() {}\n");
+        let git = |args: &[&str]| assert!(std::process::Command::new("git").args(["-c", "user.name=t", "-c", "user.email=t@t"]).args(args).current_dir(&d).output().unwrap().status.success(), "{args:?}");
+        git(&["init", "-q"]);
+        git(&["add", "."]);
+        git(&["commit", "-q", "-m", "one"]);
+        let diff = || spec_diffs(Some(&d), json!({})).unwrap();
+        assert_eq!(diff(), ("no spec files changed against HEAD\n".into(), json!([])));
+        write("specs/01-a.md", "- **AAA-01** MUST — one, edited.\n");
+        write("specs/02-b.md", "- **BBB-01** MUST — one, edited.\n");
+        write("main.rs", "fn main() { }\n");
+        let (text, data) = diff();
+        assert!(text.contains("+- **AAA-01** MUST — one, edited.") && text.contains("+- **BBB-01** MUST — one, edited."), "{text}");
+        assert!(!text.contains("main.rs"), "{text}");
+        assert_eq!(data.as_array().unwrap().len(), 2);
+        assert_eq!(run(Cli::parse_from(["spec17", "--root", d.to_str().unwrap(), "diff"])), Ok(0));
     }
 
     #[doc = "[API-07]"]

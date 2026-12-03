@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Coloured CLI output on terminals that support it; piped output, `NO_COLOR` and `--json` stay plain.
+- `spec17 diff` without a path shows the diff of every changed spec file.
+
 ## 0.8.0
 
 ### Added

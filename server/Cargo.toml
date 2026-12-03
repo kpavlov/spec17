@@ -13,6 +13,8 @@ categories = ["command-line-utilities", "development-tools", "development-tools:
 
 [dependencies]
 spec17-core = { path = "../core" }
+anstream = "1"
+anstyle = "1"
 clap = { version = "4", features = ["derive"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }

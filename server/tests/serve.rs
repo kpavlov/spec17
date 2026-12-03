@@ -102,3 +102,31 @@ fn stdio_failure_is_silent() {
     assert!(!out.status.success());
     assert!(out.stdout.is_empty() && out.stderr.is_empty(), "{}", String::from_utf8_lossy(&out.stderr));
 }
+#[test]
+#[doc = "[API-26]"]
+fn redirected_output_preserves_escape_sequences_in_file_contents() {
+    use std::{fs, process::Command};
+
+    let root = std::env::temp_dir().join(format!("spec17-output-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(root.join("specs")).unwrap();
+    let spec = root.join("specs/a.md");
+    fs::write(&spec, "- **ABC-01** MUST — first.\n").unwrap();
+    let git = |args: &[&str]| assert!(Command::new("git").args(["-c", "user.name=t", "-c", "user.email=t@t"]).args(args).current_dir(&root).output().unwrap().status.success());
+    git(&["init", "-q"]);
+    git(&["add", "."]);
+    git(&["commit", "-qm", "first"]);
+    let content = "a\x1b[31mred\x1b[0m word";
+    fs::write(&spec, format!("- **ABC-01** MUST — {content}.\n")).unwrap();
+    for no_color in [false, true] {
+        for args in [&["diff"][..], &["diff", "specs/a.md"], &["status", "--all"]] {
+            let mut command = Command::new(env!("CARGO_BIN_EXE_spec17"));
+            command.arg("--root").arg(&root).args(args).env_remove("NO_COLOR").env_remove("CLICOLOR_FORCE");
+            if no_color { command.env("NO_COLOR", "1"); }
+            let output = command.output().unwrap();
+            assert!(output.status.success(), "{args:?}: {}", String::from_utf8_lossy(&output.stderr));
+            assert!(String::from_utf8_lossy(&output.stdout).contains(content), "{args:?}: {:?}", output.stdout);
+        }
+    }
+    fs::remove_dir_all(root).unwrap();
+}
