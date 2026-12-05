@@ -586,8 +586,8 @@ impl Analysis {
             by_file.entry(s.file.as_str()).or_default().push(s);
         }
         // blame fails on a file git does not know, and one new spec must not take the others' commits with it
-        let tracked = self.p.git(&["ls-files"])?;
-        let tracked: HashSet<&str> = tracked.lines().collect();
+        let tracked = self.p.git(&["ls-files", "-z"])?;
+        let tracked: HashSet<&str> = tracked.split('\0').collect();
         let mut out = IndexMap::new();
         for (file, specs) in by_file.into_iter().filter(|(f, _)| tracked.contains(f)) {
             let lines = self.blame_lines(file)?;
