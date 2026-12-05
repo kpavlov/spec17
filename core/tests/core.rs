@@ -724,6 +724,36 @@ fn codegraph_links_tests_to_code() {
     assert_eq!(a.links.as_ref().unwrap()["DEM-05"].iter().collect::<Vec<_>>(), ["lib/Other.swift", "src/Deep.swift", "src/Demo.swift"]);
 }
 
+#[test]
+fn a_citation_covers_a_unit_from_four_lines_above_to_its_last_line() {
+    let d = scratch("uncovered-bounds");
+    write(&d, "spec17.json", r#"{"tests":["tests"],"src":["src"],"ext":["swift"]}"#);
+    write(&d, "SPEC.md", "- DEM-01 MUST — a.\n");
+    // each unit is lines 10..=12 of its file, and cites on one line around it
+    let cases = [("A", 5, false), ("B", 6, true), ("C", 12, true), ("D", 13, false)];
+    for (name, line, _) in cases {
+        write(&d, &format!("src/{name}.swift"), &format!("{}// DEM\x2D01\n", "\n".repeat(line - 1)));
+    }
+    index(&d, true);
+    let c = Connection::open(d.join(".codegraph/codegraph.db")).unwrap();
+    c.execute_batch("delete from nodes; delete from edges;").unwrap();
+    for (name, ..) in cases {
+        c.execute("insert into nodes values (?1,'struct',?1,?1,?2,10,12,'internal')", [name, &format!("src/{name}.swift")]).unwrap();
+    }
+    drop(c);
+    let u = Analysis::load(Some(&d)).unwrap().uncovered("", 5, 1).unwrap().unwrap();
+    let mut files: Vec<_> = u.files.iter().map(|f| f.file.as_str()).collect();
+    files.sort();
+    assert_eq!(files, ["A.swift", "D.swift"]);
+    // nothing outlives a load: an edited citation and a re-indexed range both show on the next one
+    write(&d, "src/A.swift", &format!("{}// DEM\x2D01\n", "\n".repeat(9)));
+    Connection::open(d.join(".codegraph/codegraph.db")).unwrap().execute("update nodes set start_line=20, end_line=22 where id='B'", []).unwrap();
+    let u = Analysis::load(Some(&d)).unwrap().uncovered("", 5, 1).unwrap().unwrap();
+    let mut files: Vec<_> = u.files.iter().map(|f| f.file.as_str()).collect();
+    files.sort();
+    assert_eq!(files, ["B.swift", "D.swift"]);
+}
+
 #[doc = "[GRAPH-02]"]
 #[test]
 fn codegraph_schema_drift_is_an_error_not_a_panic() {
@@ -1386,6 +1416,30 @@ fn a_requirement_names_the_newest_commit_that_touched_it() {
     write(&d, "specs/01-a.md", "- **BLM-01** MUST — one, uncommitted.\n- **BLM-02** MUST — two, edited.\n");
     let c = Analysis::load(Some(&d)).unwrap().blame_commits().unwrap();
     assert!(!c.contains_key("BLM-01") && c.contains_key("BLM-02"), "{c:?}");
+}
+
+// the repo's git setup must not decide what spec17 sees: a project in a subfolder, non-ASCII names, a user's diff settings
+#[doc = "[SCAN-18, SCAN-30]"]
+#[test]
+fn changes_and_blame_work_from_a_subfolder_with_non_ascii_names_and_custom_diff_settings() {
+    let top = scratch("git-shapes");
+    let d = top.join("sub");
+    write(&d, "specs/ü.md", "- **GIT-01** MUST — one.\n");
+    let git = |a: &[&str]| assert!(std::process::Command::new("git").args(["-c", "user.name=t", "-c", "user.email=t@t"]).args(a).current_dir(&top).output().unwrap().status.success(), "{a:?}");
+    git(&["init", "-q"]);
+    git(&["add", "."]);
+    git(&["commit", "-qm", "base"]);
+    git(&["config", "diff.noprefix", "true"]);
+    write(&d, "specs/ü.md", "- **GIT-01** MUST — one, edited.\n");
+    let ids = |o: &spec17_core::ChangeOpts| Analysis::load(Some(&d)).unwrap().changes(o).unwrap().requirements.into_iter().map(|r| (r.id, r.before.is_some())).collect::<Vec<_>>();
+    assert_eq!(ids(&Default::default()), [("GIT-01".to_string(), true)]);
+    git(&["add", "."]);
+    assert_eq!(ids(&spec17_core::ChangeOpts { staged: true, ..Default::default() }), [("GIT-01".to_string(), true)]);
+    git(&["commit", "-qm", "edit"]);
+    assert_eq!(ids(&spec17_core::ChangeOpts { commit: "HEAD".into(), ..Default::default() }), [("GIT-01".to_string(), true)]);
+    write(&d, "specs/new.md", "- **GIT-02** MUST — not committed.\n");
+    let c = Analysis::load(Some(&d)).unwrap().blame_commits().unwrap();
+    assert!(c.contains_key("GIT-01") && !c.contains_key("GIT-02"), "{c:?}");
 }
 
 #[doc = "[SCAN-32]"]

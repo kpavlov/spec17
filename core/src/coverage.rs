@@ -147,7 +147,11 @@ impl Analysis {
                 units.entry((n.file.clone(), n.name.clone())).or_insert(Unit { name: n.name.clone(), file: n.file.clone(), lo: n.lo, hi: n.hi, visibility: n.visibility.clone(), kind: n.kind.clone() });
             }
         }
-        let cited: HashSet<(&str, i64)> = self.c.values().flatten().map(|r| (r.file.as_str(), r.line as i64)).collect();
+        // by file: units × all citations is quadratic on a big repo
+        let mut cited: HashMap<&str, BTreeSet<i64>> = HashMap::new();
+        for r in self.c.values().flatten() {
+            cited.entry(r.file.as_str()).or_default().insert(r.line as i64);
+        }
         let mut tested: HashSet<String> = HashSet::new(); // names that appear in the body of a test tagged with a requirement
         for refs in self.t.values() {
             for r in refs {
@@ -156,7 +160,7 @@ impl Analysis {
                 }
             }
         }
-        let covered: HashSet<(String, String)> = units.iter().filter(|(k, u)| cited.iter().any(|(f, n)| *f == k.0 && u.lo - 4 <= *n && *n <= u.hi)).map(|(k, _)| k.clone()).collect();
+        let covered: HashSet<(String, String)> = units.iter().filter(|(k, u)| cited.get(k.0.as_str()).and_then(|lines| lines.range(u.lo - 4..).next()).is_some_and(|n| *n <= u.hi)).map(|(k, _)| k.clone()).collect();
         let (mut fan, mut used_by_cited): (HashMap<(String, String), HashSet<String>>, HashSet<(String, String)>) = Default::default();
         for (src, dst) in g.use_edges()? {
             let (Some(a), Some(b)) = (unit_of(&src), unit_of(&dst)) else { continue };

@@ -56,7 +56,8 @@ fn safe(r: &str) -> Result<&str, String> {
 /// `git diff` (or `git show` for a commit) arguments; the caller adds paths after the final `--`.
 fn diff_args(o: &ChangeOpts, extra: &[&str]) -> Result<Vec<String>, String> {
     let mut a: Vec<String> = if o.commit.is_empty() { vec!["diff".into()] } else { ["show", "--format=", "--first-parent", "-m"].map(String::from).to_vec() };
-    a.extend(["--no-color", "--no-ext-diff", "-M"].map(String::from));
+    // paths relative to the project (it may be a subfolder) and a/ b/ prefixes whatever the user's git config says
+    a.extend(["--no-color", "--no-ext-diff", "-M", "--relative", "--src-prefix=a/", "--dst-prefix=b/"].map(String::from));
     a.extend(extra.iter().map(|s| s.to_string()));
     if o.commit.is_empty() {
         if o.staged {
@@ -161,7 +162,7 @@ impl Project {
         let names = self.run(diff_args(o, &["--name-status"])?)?;
         let kept: Option<HashSet<&String>> = patch.filter(|_| o.ignore_whitespace).map(|p| p.keys().collect());
         let set = |a: &[&str]| self.git(a).unwrap_or_default().lines().map(str::to_owned).collect::<HashSet<String>>();
-        let (cached, unstaged) = if o.commit.is_empty() { (set(&["diff", "--cached", "--name-only", "HEAD", "--"]), set(&["diff", "--name-only", "--"])) } else { Default::default() };
+        let (cached, unstaged) = if o.commit.is_empty() { (set(&["diff", "--cached", "--name-only", "--relative", "HEAD", "--"]), set(&["diff", "--name-only", "--relative", "--"])) } else { Default::default() };
         let mut out = vec![];
         for l in names.lines() {
             let mut it = l.split('\t');
@@ -417,13 +418,13 @@ impl Analysis {
         if o.commit.is_empty() && !o.staged {
             return self.p.lines(f);
         }
-        Rc::new(self.p.git(&["show", &format!("{}:{f}", o.commit)]).map(|t| crate::scan::clean(&t).lines().map(str::to_owned).collect()).unwrap_or_default())
+        Rc::new(self.p.git(&["show", &format!("{}:./{f}", o.commit)]).map(|t| crate::scan::clean(&t).lines().map(str::to_owned).collect()).unwrap_or_default())
     }
 
     /// The base-side text of a file, what the diff is against: the ref, or the first parent of an explained commit. Empty when the file is new.
     fn old_lines(&self, o: &ChangeOpts, f: &str) -> Vec<String> {
         let base = if o.commit.is_empty() { o.reference().to_string() } else { format!("{}^", o.commit) };
-        self.p.git(&["show", &format!("{base}:{f}")]).map(|t| crate::scan::clean(&t).lines().map(str::to_owned).collect()).unwrap_or_default()
+        self.p.git(&["show", &format!("{base}:./{f}")]).map(|t| crate::scan::clean(&t).lines().map(str::to_owned).collect()).unwrap_or_default()
     }
 
     // (SCAN-41)
@@ -584,8 +585,11 @@ impl Analysis {
         for s in self.s.values().filter(|s| s.mark != "ref") {
             by_file.entry(s.file.as_str()).or_default().push(s);
         }
+        // blame fails on a file git does not know, and one new spec must not take the others' commits with it
+        let tracked = self.p.git(&["ls-files"])?;
+        let tracked: HashSet<&str> = tracked.lines().collect();
         let mut out = IndexMap::new();
-        for (file, specs) in by_file {
+        for (file, specs) in by_file.into_iter().filter(|(f, _)| tracked.contains(f)) {
             let lines = self.blame_lines(file)?;
             for s in specs {
                 let span: Option<Vec<_>> = lines.get(s.line - 1..s.end.min(lines.len())).unwrap_or_default().iter().map(|l| l.as_ref()).collect();

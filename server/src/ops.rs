@@ -560,13 +560,24 @@ pub fn stamp(root: Option<&Path>) -> u64 {
     let Ok(p) = spec17_core::scan::Project::open_unread(root) else { return 0 };
     let db = p.cfg.codegraph.clone();
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    let extra = ["spec17.json".to_string(), ".git/index".to_string(), ".git/HEAD".to_string(), ".git/logs/HEAD".to_string(), format!("{db}-wal"), format!("{db}-shm"), db];
-    for rel in p.files.iter().chain(p.spec_files()).chain(&extra) {
+    let git = git_dir(&p.root);
+    let git = ["index", "HEAD", "logs/HEAD"].map(|f| git.join(f).to_string_lossy().into_owned());
+    let extra = ["spec17.json".to_string(), format!("{db}-wal"), format!("{db}-shm"), db];
+    for rel in p.files.iter().chain(p.spec_files()).chain(&extra).chain(&git) {
         if let Ok(m) = std::fs::metadata(p.root.join(rel)) {
             (rel, m.len(), m.modified().ok()).hash(&mut h);
         }
     }
     h.finish()
+}
+
+/// The git directory of the work tree that holds `root`: the root may be a subfolder, and in a linked worktree or submodule `.git` is a file.
+fn git_dir(root: &Path) -> PathBuf {
+    let Some(dot) = root.ancestors().map(|d| d.join(".git")).find(|d| d.exists()) else { return root.join(".git") };
+    match std::fs::read_to_string(&dot).ok().and_then(|t| t.strip_prefix("gitdir:").map(|g| g.trim().to_string())) {
+        Some(g) => dot.parent().unwrap_or(root).join(g),
+        None => dot,
+    }
 }
 
 /// What the dashboard shows in its header.
