@@ -4,12 +4,14 @@
   color-scheme: light dark;
   --bg: light-dark(#fafaf8, #282c33);
   --card: light-dark(#ffffff, #2f343e);
+  --diff-bg: light-dark(#f5f7fa, #242932);
   --tooltip-bg: light-dark(#efede7, #3a404b);
   --raised: light-dark(#f0f0ec, #363c46);
   --fg: light-dark(#1f2328, #dce0e5);
   --muted: light-dark(#555e6b, #bcc2cc);
   --line: light-dark(#e2e2dd, #464b57);
   --accent: light-dark(#7222e6, #c6b2ff);
+  --accent-hover: color-mix(in srgb, var(--accent) 85%, var(--fg));
   --brand: light-dark(#a100ff, #c082ff); /* the product name and icon only: one vivid hue, lighter on dark; links and controls use --accent */
   --brand-glow: light-dark(transparent, rgb(192 130 255 / .55)); /* the name shines on dark only; on a light page a glow just blurs it */
   --ok: light-dark(#13693d, #4ade80);
@@ -18,8 +20,7 @@
   --bad: light-dark(#a3262e, #ff9a9a);
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --radius: 4px;
-  --accent-2: light-dark(#0e6f65, #5fd0bf); /* teal: code, subheadings */
-  --accent-3: light-dark(#8f5314, #f0b070); /* amber: quotes, anchors */
+  --accent-2: light-dark(#0e6f65, #5fd0bf); /* teal: syntax and diagram inputs */
   --info: light-dark(#355676, #acc5dd);
   --sans: system-ui, -apple-system, "Segoe UI", sans-serif;
   /* type scale, in rem so a text-size setting and the browser's own both scale it. 13px is the floor; 12px is for keyboard hints only. */
@@ -42,30 +43,30 @@
   --cell-pad-y: .5rem;
   /* fixed two-tone ramp (same in light and dark, so a requirement keeps its meaning on every surface): tone, pill ink, pill fill */
   --plum: #a84289; --plum-ink: #732253; --plum-fill: #f0bee0;
-  --blue: #347ac1; --blue-ink: #194879; --blue-fill: #b8d8f7;
+  --blue: #347ac1; --blue-ink: #194879; --blue-fill: #9dbcf2;
   --celery: #658522; --celery-ink: #3c5714; --celery-fill: #d3e8a2;
   --cyan: #2185a6; --cyan-ink: #154e65; --cyan-fill: #aee0ef;
-  --teal: #188477; --teal-ink: #104f47; --teal-fill: #a4e0ce;
+  --teal: #188477; --teal-ink: #104f47; --teal-fill: #89d3b5;
   --orange: #b76d24; --orange-ink: #6e390e; --orange-fill: #f6d0a1;
   --red: #bc5158; --red-ink: #772d36; --red-fill: #f3bec3;
   --indigo: #7864ac; --indigo-ink: #4b397c; --indigo-fill: #d5c8ef;
-  --brown: #966c45; --brown-ink: #573a21; --brown-fill: #e6cdae;
+  --brown: #966c45; --brown-ink: #573a21; --brown-fill: #c6bdb0;
   --shadow: 0 6px 20px rgb(0 0 0 / .15);
   /* accent tints: hover/selected rows, group headers, button hover, the current tab, a chosen segment, an id chip on hover */
   --tint-hover: color-mix(in srgb, var(--accent) 9%, transparent);
   --tint-group: color-mix(in srgb, var(--accent) 5%, transparent);
   --tint-btn: color-mix(in srgb, var(--accent) 8%, var(--raised));
   --tint-on: color-mix(in srgb, var(--accent) 12%, var(--raised));
-  --tint-sel: color-mix(in srgb, var(--accent) 18%, var(--card));
-  --tint-sel-hover: color-mix(in srgb, var(--accent) 24%, var(--card));
+  --tint-sel: color-mix(in srgb, var(--accent) 14%, var(--card));
   --tint-id: color-mix(in srgb, var(--accent) 10%, var(--card));
   /* controls: buttons (fill, hover) and text inputs, so the dashboard and the docs match */
-  --btn-bg: var(--raised);
-  --btn-bg-hover: var(--tint-btn);
-  --btn-fg-hover: var(--accent);
+  --btn-bg: light-dark(#e2e6ee, #3e4755);
+  --btn-bg-hover: color-mix(in srgb, var(--accent) 8%, var(--btn-bg));
+  --btn-fg-hover: var(--accent-hover);
   --btn-pad: 5px 12px;
   --input-pad: 6px 10px;
   --nav-pad: 6px 10px; /* a navigation link: the dashboard sidebar and the docs menu */
+  --nav-current: inset 2px 0 var(--accent);
   --focus-ring: 2px solid var(--accent);
 }
 :root[data-density="compact"] { --row-h: 2.25rem; --cell-pad-y: .25rem; }

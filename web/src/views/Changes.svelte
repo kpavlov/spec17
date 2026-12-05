@@ -130,9 +130,13 @@
               {:else}<a href={u({ tab: "code", path: f.path })}>{f.path}</a>{/if}
               {#if f.old_path}<span class="muted"> ← {f.old_path}</span>{/if}
             </td>
-            <td class="nowrap"><button class="icon" class:on={openDiffs.includes(f.path)} aria-pressed={openDiffs.includes(f.path)} title={openDiffs.includes(f.path) ? "Hide the diff" : "Show the diff"} aria-label="{openDiffs.includes(f.path) ? 'Hide' : 'Show'} the diff of {f.path}" onclick={() => toggleDiff(f.path)}>±</button></td>
+            <td class="nowrap">
+              <button class="diff-toggle" class:on={openDiffs.includes(f.path)} aria-expanded={openDiffs.includes(f.path)} aria-label="Diff for {f.path}" onclick={() => toggleDiff(f.path)}>
+                Diff <span aria-hidden="true">{openDiffs.includes(f.path) ? "▴" : "▾"}</span>
+              </button>
+            </td>
           </tr>
-          {#if openDiffs.includes(f.path)}<tr class="diffrow"><td colspan="5"><button class="hidediff" onclick={() => toggleDiff(f.path)}>Hide diff ✕</button><DiffView paths={[f.path]} {gen} {scope} /></td></tr>{/if}
+          {#if openDiffs.includes(f.path)}<tr class="diffrow"><td colspan="5"><DiffView paths={[f.path]} {gen} {scope} /></td></tr>{/if}
         {/each}
       </tbody>
     </table>
@@ -151,10 +155,9 @@
   /* capped until the section is given a height of its own */
   .commits { max-height: 13rem; overflow: auto; }
   :global(.body.sized) .commits { max-height: none; }
-  .icon { display: inline-flex; align-items: center; position: relative; padding: 6px 9px; line-height: 1.2; }
+  .diff-toggle { min-height: 28px; padding: 2px 8px; font-size: var(--text-sm); }
   tr.sel { background: var(--tint-sel); }
   .diffrow > td { max-width: 0; }
-  .hidediff { position: sticky; top: 0; float: right; z-index: 1; }
   details.indirect { margin-top: 10px; }
   details.indirect summary { cursor: pointer; font-size: var(--text-sm); }
 </style>

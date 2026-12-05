@@ -31,7 +31,14 @@ export const edgeTone = (state: string): Tone | undefined => (["orange", "red"].
 // setup and doctor statuses
 export const levelTone = (level: string): Tone => (level === "ok" || level === "warn" || level === "info" ? level : "bad");
 // what happened to a file: read like a diff (added green, deleted red); the requirement pages keep red and amber for the requirement state
-export const changeTone = (change: string): Tone => (change === "added" ? "ok" : change === "deleted" ? "bad" : "accent");
+export const changeTone = (change: string): Tone => {
+  switch (change) {
+    case "added": return "ok";
+    case "deleted": return "bad";
+    case "renamed": return "blue";
+    default: return "accent";
+  }
+};
 
 // shown wherever a requirement state appears: filters, badges, tooltips (what the scanner saw, not that anything passes)
 export const stateLabel = (state: string) => (state === "tested" ? "tagged test" : state);

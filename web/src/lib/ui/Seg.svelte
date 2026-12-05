@@ -29,20 +29,18 @@
 </div>
 
 <style>
-  .seg { display: inline-flex; flex-wrap: wrap; align-items: center; row-gap: 4px; }
+  .seg { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 2px; }
   .nowrap { flex-wrap: nowrap; }
   .name { color: var(--muted); font-size: var(--text-sm); margin-right: 8px; }
-  button { min-height: 28px; padding: 2px var(--segment-padding-inline, 10px); font-size: var(--text-sm); border-radius: 0; border: 1px solid var(--line-strong); margin-left: -1px; white-space: nowrap; background: var(--card); }
-  .name + button { border-radius: var(--radius) 0 0 var(--radius); margin-left: 0; }
-  button:last-child { border-radius: 0 var(--radius) var(--radius) 0; }
-  /* the dot keeps its colour when the segment is selected */
-  button:is([aria-checked=true], [aria-pressed=true]) { position: relative; z-index: 1; background: var(--tint-sel); border-color: var(--accent); color: var(--fg); font-weight: var(--weight-semibold); }
-  button:is([aria-checked=true], [aria-pressed=true]):hover:not(:disabled) { background: var(--tint-sel-hover); color: var(--fg); }
-  button[aria-pressed=true] { background: var(--tint-sel-hover); box-shadow: inset 0 -2px var(--accent); }
+  button { min-height: 28px; padding: 2px var(--segment-padding-inline, 10px); font-size: var(--text-sm); white-space: nowrap; }
+  button:is([aria-checked=true], [aria-pressed=true]) { background: var(--accent); color: var(--card); font-weight: var(--weight-semibold); }
+  button:is([aria-checked=true], [aria-pressed=true]):hover:not(:disabled) { background: var(--accent-hover); }
+  button:is([aria-checked=true], [aria-pressed=true]) .glyph { color: currentColor; }
+  button:is([aria-checked=true], [aria-pressed=true]) .dot { background: currentColor; }
   /* the selected label is bold: an invisible bold copy keeps the button as wide as its bold self, so selecting does not move its neighbours */
   .text { display: inline-flex; flex-direction: column; align-items: center; }
   .text::after { content: attr(data-text); height: 0; overflow: hidden; visibility: hidden; font-weight: var(--weight-semibold); }
-  .check { display: inline-block; margin-right: 5px; color: var(--accent); visibility: hidden; }
+  .check { display: inline-block; margin-right: 5px; visibility: hidden; }
   button[aria-pressed=true] .check { visibility: visible; }
   button.zero { color: var(--muted); }
   b { font-weight: var(--weight-medium); font-variant-numeric: tabular-nums; margin-left: 2px; }

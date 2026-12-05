@@ -51,8 +51,10 @@ test("secondary text reaches WCAG 4.5:1 and APCA Lc 60", () => {
 
 // [WEB-63]
 test("coloured text reaches WCAG 4.5:1, control borders and the focus ring 3:1", () => {
-  check(["accent", "brand", "accent-2", "accent-3", "ok", "warn", "bad", "info"], ["bg", "card"], 4.5, wcag, "WCAG");
-  check(["line-strong", "accent"], ["bg", "card"], 3, wcag, "WCAG");
+  check(["accent", "brand", "accent-2", "ok", "warn", "bad", "info"], ["bg", "card"], 4.5, wcag, "WCAG");
+  check(["fg", "muted"], ["diff-bg"], 4.5, wcag, "WCAG");
+  check(["fg"], ["btn-bg"], 4.5, wcag, "WCAG");
+  check(["line-strong", "accent"], SURFACES, 3, wcag, "WCAG");
 });
 
 // [WEB-63]

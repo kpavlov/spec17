@@ -81,6 +81,8 @@ SKIP_WEB_BUILD=1 cargo install --path server --locked   # or: cargo build --rele
 - `docs/` contains the Hugo site for spec17.dev.
 - `bench/` contains the benchmark script.
 
+The Hugo site and dashboard share [design tokens](docs/static/tokens.css). Purple marks interactive accents and focus. Inline code inherits the surrounding text or link color, and syntax highlighting uses its own palette. When changing the palette, check text contrast and keyboard focus in both light and dark themes. The standalone overview SVG carries a copy of the tokens it uses so it also renders on GitHub.
+
 ## Releases
 
 For a tagged release, start from a clean checkout with the version set in `Cargo.toml`. Push the tag and dispatch the Linux x86_64, Linux ARM64, and Windows x86_64 builds:
