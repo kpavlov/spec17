@@ -9,7 +9,7 @@ Read this when you need a tool's arguments, its CLI form, or how to read `status
 | `report` | `limit` | `spec17 report [--limit N]` |
 | `status` | `spec`, `prefix`, `all`, `missing`, `changed` (git ref), `changed_kind` (`spec`, `test`, `src`: only requirements whose own text, tagged tests or citing code changed; implies `changed`), `staged`, `include_untracked`, `ignore_whitespace`, `built`, `done`, `unproven`, `issues`, `effort`, `limit` | `spec17 status [flags]` |
 | `changes` | `ref`, `commit`, `changed_kind` (as in `status`), `staged`, `include_untracked`, `ignore_whitespace`, `show_ignored`, `show_all` | `spec17 changes [--ref R] [--commit C] [--staged] [--no-untracked]`: the changed files (added, modified, deleted, renamed with `old_path`; staged, unstaged, both, untracked or committed) and the requirements the changed lines touch, with a note per file (bullet edited or removed, test tag added or changed, citation added or removed, or a changed source file a tagged test reaches in the CodeGraph index, which is weaker: nothing there was edited). In `--json`, a requirement whose spec lines changed also has `before` and `after` (level, text, priority, effort, mark, done, file; null for added or removed). `ref=main` compares the current tree with main; `commit=<sha>` explains one commit; `show_all` adds files spec17 does not scan |
-| `diff` | `path` (a file `changes` lists) and the arguments of `changes` | `spec17 diff [PATH]`, like `git diff REF -- PATH`, with a line under each hunk naming the requirements it touches; the CLI without PATH shows every changed spec file |
+| `diff` | `path` (a file `changes` lists) and the arguments of `changes` | `spec17 diff [PATH]`, like `git diff REF -- PATH`, with a line under each hunk for each requirement it touches (ID, what happened, start of its text); the CLI without PATH shows every changed spec file |
 | `history` | `base`, `head`, `limit`, `ignore_whitespace`, `show_ignored`, `show_all` | `spec17 history`, like `git log BASE..HEAD` (default base: main, master, origin/main or origin/master), newest first, plus how many files are uncommitted; explain one with `changes commit=<sha>` |
 | `commits` | none | MCP only: per requirement, the newest commit that touched its bullet (git blame of the spec file): who last changed it and when, not that it was reviewed |
 | `blame` | `path` (a scanned spec, test or source file), `lines` | MCP only: who last changed those lines |
@@ -39,7 +39,7 @@ Resources: `spec17://modules` gives the module structure (nearest build manifest
 
 - `status` truncates both the MCP text rows and the structured rows at `limit`. The text header reports how many matched before truncation. To retrieve every ID, keep the filters and raise the limit to that total, or use the uncapped CLI. There is no offset or next-page token.
 - `report` limits the text examples in each section (default 12). Keep the section count even when only some examples are printed. For every entry use the structured report or `spec17 --json report`.
-- `overlap` text displays up to 25 declarations and six pairs per declaration. `uncovered` text lists up to 30 files. For an exhaustive review use the structured tool result or the corresponding CLI command with `--json`, preserving the path and filters.
+- `overlap` text displays up to 25 declarations, each ID with the start of its text, and six pairs per declaration. `uncovered` text lists up to 30 files. For an exhaustive review use the structured tool result or the corresponding CLI command with `--json`, preserving the path and filters.
 
 ### When only the CLI is available
 
@@ -48,6 +48,8 @@ Resources: `spec17://modules` gives the module structure (nearest build manifest
 - For line history, use `git blame -L START,END -- PATH` on the spec bullet or source lines in question.
 
 ## Report sections
+
+A line that names a requirement of the specs carries the start of its text; `…` marks a cut, here and in the other text outputs. `trace` or `--json` gives the whole text.
 
 | Section | Meaning |
 |---|---|
@@ -66,7 +68,7 @@ Resources: `spec17://modules` gives the module structure (nearest build manifest
 
 **Summary (no list flag):** one line per spec file, `tested/due`, then `src-only` (cited in source, no test), `none` (neither), and counts of `manual` and `later`, the latter with how many already have tests or code, e.g. `later: 15 (3 with tests/code)`. Consecutive IDs print as ranges (`DOC-01..05`). A `TOTAL` line closes it, followed by spec issues and a hint.
 
-**Requirement lists** print one line per requirement: `ID  state  spec-file:line  [flags]  requirement text`. Default `--effort low` shows the first 100 characters. `medium` adds test and citation locations and available graph links. `high` also prints the full text. These options control output detail. Several flags together narrow the list (all must hold); `spec` matches a substring of the spec path and `prefix=BILL` matches IDs starting with `BILL-`.
+**Requirement lists** print one line per requirement: `ID  state  spec-file:line  [flags]  requirement text`. Default `--effort low` shows the first 100 characters, ending in `…` when there is more. `medium` adds test and citation locations and available graph links. `high` also prints the full text. These options control output detail. Several flags together narrow the list (all must hold); `spec` matches a substring of the spec path and `prefix=BILL` matches IDs starting with `BILL-`.
 
 | Flag | Lists |
 |---|---|
@@ -109,7 +111,7 @@ Spec issues:
 ## trace output
 
 For one ID, `trace` gives:
-- The full spec text and the IDs it cites.
+- The full spec text, and each ID it cites with the start of that requirement's text.
 - The tests tagged with it.
 - Each source comment citing it, with the declaration it sits in.
 - Related code: types named in the tagged tests' bodies (`*` = the file also cites the ID).

@@ -1,5 +1,5 @@
 //! Analysis of a repo and its three views: the whole-project `Report`, the per-requirement `Status`, one requirement's `Trace`.
-//! Each view is a serde struct (for `--json`, the API and MCP) with a `text()` that matches the Python scripts line for line.
+//! Each view is a serde struct (for `--json`, the API and MCP) with a `text()` for the terminal and MCP.
 use crate::codegraph::Graph;
 use crate::changes::{ChangeOpts, roles_of};
 use crate::coverage::{OverlapRow, Uncovered};
@@ -28,9 +28,16 @@ pub struct Analysis {
     pub linked: Refs,
 }
 
+/// The first `n` characters; `…` marks that something was cut. (SCAN-43)
 pub fn chars(s: &str, n: usize) -> String {
-    s.chars().take(n).collect()
+    match s.char_indices().nth(n) {
+        Some((end, _)) => format!("{}…", s[..end].trim_end()),
+        None => s.to_string(),
+    }
 }
+
+/// How much of a requirement's text a line that names it carries.
+const SNIPPET: usize = 100;
 
 impl Analysis {
     pub fn load(root: Option<&Path>) -> Result<Analysis, String> {
@@ -79,12 +86,15 @@ impl Analysis {
         self.state[i] == "later" && (self.t.contains_key(i) || self.c.contains_key(i))
     }
 
-    fn per_spec(&self, ids: &[String]) -> Vec<String> {
-        let mut by: std::collections::BTreeMap<&str, Vec<&String>> = Default::default();
-        for i in ids {
-            by.entry(self.s[i].file.as_str()).or_default().push(i);
-        }
-        by.into_iter().map(|(f, v)| format!("  {}: {}", stem(f), ranges(v))).collect()
+    // (SCAN-43)
+    /// `  <snippet>` of the ID's spec text; empty for an ID that is in no spec.
+    pub(crate) fn snippet(&self, id: &str) -> String {
+        self.s.get(id).map_or_else(String::new, |s| format!("  {}", chars(&s.text, SNIPPET)))
+    }
+
+    /// One line per requirement: ID, where it is defined, what it says.
+    fn listed(&self, ids: &[String]) -> Vec<String> {
+        ids.iter().map(|i| format!("  {i} {}:{}{}", self.s[i].file, self.s[i].line, self.snippet(i))).collect()
     }
 
     pub(crate) fn requirement_row(&self, i: &str) -> Row {
@@ -280,22 +290,22 @@ impl Report {
                 o.push_str(&format!("note: {n}\n"));
             }
         }
-        section(&mut o, "unimplemented: due, no test and no code", self.unimplemented.len(), a.per_spec(&self.unimplemented), "spec17 status --missing");
-        section(&mut o, "untested: due, cited in code but no test", self.untested.len(), a.per_spec(&self.untested), "write the [ID] tests; spec17 status --missing");
+        section(&mut o, "unimplemented: due, no test and no code", self.unimplemented.len(), a.listed(&self.unimplemented), "spec17 status --missing");
+        section(&mut o, "untested: due, cited in code but no test", self.untested.len(), a.listed(&self.untested), "write the [ID] tests; spec17 status --missing");
         section(&mut o, "check-marked done without proof", self.unproven.len(),
-            self.unproven.iter().map(|u| format!("  {} {} {}:{}  {}", u.id, u.verdict, u.file, u.line, chars(&u.text, 70))).collect(),
+            self.unproven.iter().map(|u| format!("  {} {} {}:{}  {}", u.id, u.verdict, u.file, u.line, chars(&u.text, SNIPPET))).collect(),
             "NO-TEST = not done unless proven; NO-LINK = verify; spec17 status --unproven --effort high");
-        section(&mut o, "marked later but already has tests or code", self.built.len(), a.per_spec(&self.built), "assess: spec17 status --built, SKILL.md effort modes");
+        section(&mut o, "marked later but already has tests or code", self.built.len(), a.listed(&self.built), "assess: spec17 status --built, SKILL.md effort modes");
         let bt: Vec<String> = self.invalid_tests.iter().filter(|(_, v)| !v.is_empty()).map(|(k, v)| {
-            let head: Vec<String> = v.iter().take(6).map(|p| format!("{} ({}:{})", p.id, p.file, p.line)).collect();
-            format!("  {k}: {}{}", head.join(", "), if v.len() > 6 { format!(", … {} more", v.len() - 6) } else { String::new() })
+            let head: String = v.iter().take(6).map(|p| format!("\n    {} {}:{}{}", p.id, p.file, p.line, a.snippet(&p.id))).collect();
+            format!("  {k}:{head}{}", if v.len() > 6 { format!("\n    … {} more", v.len() - 6) } else { String::new() })
         }).collect();
         let tests_bad: usize = self.invalid_tests.values().map(Vec::len).sum();
         section(&mut o, "invalid tests", tests_bad, bt, "unknown/retired = fix the tag; comment-only = no test carries it; disabled = switched off; no-assert = no direct assertion, verify");
-        section(&mut o, "comment-tagged", self.comment_tagged.len(), self.comment_tagged.iter().map(|p| format!("  {} ({}:{})", p.id, p.file, p.line)).collect(), "comment attached to a detected test; verify the evidence");
+        section(&mut o, "comment-tagged", self.comment_tagged.len(), self.comment_tagged.iter().map(|p| format!("  {} {}:{}{}", p.id, p.file, p.line, a.snippet(&p.id))).collect(), "comment attached to a detected test; verify the evidence");
         let app = a.app();
         section(&mut o, "specs to compare: code covered by 2+ requirements that do not cite each other", self.overlaps.len(),
-            self.overlaps.iter().map(|r| format!("  {}:{} {}  [{}]", r.file.strip_prefix(&app).unwrap_or(&r.file), r.line, r.name, r.ids.join(", "))).collect(),
+            self.overlaps.iter().map(|r| format!("  {}:{} {}  [{}]{}", r.file.strip_prefix(&app).unwrap_or(&r.file), r.line, r.name, r.ids.join(", "), r.ids.iter().map(|i| format!("\n    {i}{}", a.snippet(i))).collect::<String>())).collect(),
             "spec17 status --overlap; conflicting or complementary? see SKILL.md");
         section(&mut o, "spec issues", self.spec_issues.len(), self.spec_issues.iter().map(|x| format!("  {x}")).collect(), "fix the spec bullet");
         let dl: Vec<String> = [("tests", &self.dangling_tests), ("sources", &self.dangling_sources)].into_iter().filter(|(_, v)| !v.is_empty()).map(|(k, v)| format!("  {k}: {}", ranges(v))).collect();
@@ -470,7 +480,7 @@ impl Status {
                 if r.built { flags += &format!(" [built?: {} tests, {} src]", r.tests.len(), r.cites.len()); }
                 if r.done { flags += &format!(" [DONE: {}]", r.verdict); }
                 if !r.issues.is_empty() { flags += " [issue]"; }
-                let text = if high { r.text.clone() } else { chars(&r.text, 100) };
+                let text = if high { r.text.clone() } else { chars(&r.text, SNIPPET) };
                 out += &format!("{} {:<8} {}:{}{}  {}\n", r.id, r.state, r.file, r.line, flags, text);
                 if self.effort != "low" {
                     for t in r.tests.iter().take(5) { out += &format!("    test: {}:{}\n", t.file, t.line); }
@@ -483,8 +493,11 @@ impl Status {
             }
             if o.issues {
                 for x in &self.uncounted {
-                    let (id, rest) = x.split_once(' ').unwrap_or((x, ""));
-                    out += &format!("{id} (not counted)  issue: {rest}\n");
+                    // a heading with no ID has no first word to split off
+                    match x.split_once(' ').filter(|(id, _)| id.ends_with(|c: char| c.is_ascii_digit())) {
+                        Some((id, rest)) => out += &format!("{id} (not counted)  issue: {rest}\n"),
+                        None => out += &format!("(not counted)  issue: {x}\n"),
+                    }
                 }
             }
         } else {
@@ -618,12 +631,15 @@ impl Analysis {
 }
 
 impl Trace {
-    pub fn text(&self) -> String {
+    pub fn text(&self, a: &Analysis) -> String {
         let mut o = String::new();
         match &self.spec {
             Some(s) => {
                 o += &format!("{} {} {}:{}{}\n  {}\n", self.id, s.level, s.file, s.line, if s.mark.is_empty() { String::new() } else { format!(" ({})", s.mark) }, s.text);
-                if !self.cites.is_empty() { o += &format!("  cites: {}\n", self.cites.join(" ")); }
+                if !self.cites.is_empty() {
+                    o += "  cites:\n";
+                    for i in &self.cites { o += &format!("    {i}{}\n", a.snippet(i)); }
+                }
             }
             None => o += &format!("{}: not in specs (tests/sources still cite it)\n", self.id),
         }

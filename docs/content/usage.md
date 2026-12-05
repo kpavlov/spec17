@@ -60,6 +60,8 @@ If an index is missing, the report and dashboard label these checks as unavailab
 
 Run spec17 from your project or pass `--root DIR`. By default, spec17 searches the current directory and its parents for specs, then falls back to the nearest Git work tree. Use `--json` for machine-readable results and `spec17 COMMAND --help` for command options.
 
+Where the text output names a requirement, it shows the start of its text, ending in `…` when there is more. The default `status` summary lists IDs only. A terminal that supports color gets colored output (`--version` stays plain); piped output, `NO_COLOR` and `--json` stay plain.
+
 | Command | Use it to |
 | --- | --- |
 | `spec17 report` | Summarize tagged test coverage and problems across the project. |
@@ -68,7 +70,7 @@ Run spec17 from your project or pass `--root DIR`. By default, spec17 searches t
 | `spec17 trace ID` | Look up a requirement's text, tagged tests, code citations, and related code. |
 | `spec17 changes` | See changed files and the requirements they touch. With `--json`, each requirement whose spec text changed includes its `before` and `after` versions. |
 | `--changed-kind spec,test,src` | On `status` or `changes`, keep only requirements whose own spec text (`spec`), tagged tests (`test`) or citing code (`src` or `code`) changed. |
-| `spec17 diff [PATH]` | See the diff of the changed spec files, or of one file, with requirement IDs for each hunk. |
+| `spec17 diff [PATH]` | See the diff of the changed spec files, or of one file, with the ID and start of the text of each requirement a hunk touches. |
 | `spec17 history` | List commits on your branch that are absent from the base branch. |
 | `spec17 overlap` | Find declarations cited by multiple requirements. Requires [CodeGraph](#codegraph). |
 | `spec17 uncovered` | Find declarations with no detected requirement evidence. Requires [CodeGraph](#codegraph). |

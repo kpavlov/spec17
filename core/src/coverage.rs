@@ -115,6 +115,9 @@ impl Analysis {
         let mut o = format!("{} declarations are covered by 2+ requirements; {unlinked} have a pair whose specs do not cite each other (read those first)\n", found.len());
         for r in found.iter().take(limit) {
             o += &format!("  {}:{}  {}  [{}]\n", r.file.strip_prefix(&app).unwrap_or(&r.file), r.line, r.name, r.ids.join(", "));
+            for i in &r.ids {
+                o += &format!("    {i}{}\n", self.snippet(i));
+            }
             for (a, b, linked) in r.pairs.iter().take(6) {
                 let (fa, fb) = (&self.s[a].file, &self.s[b].file);
                 o += &format!("    {a} {} {b}  {}  {} / {}\n", if *linked { "~" } else { "?" }, if *linked { "linked" } else { "UNLINKED" }, stem(fa), stem(fb));

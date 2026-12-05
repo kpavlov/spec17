@@ -741,14 +741,20 @@ impl Changes {
 }
 
 impl FileDiff {
-    /// The diff, with a line under each hunk header naming the requirements it touches.
-    pub fn text(&self) -> String {
+    /// The diff, with a line under each hunk header per requirement it touches: what happened, and what it says.
+    pub fn text(&self, a: &Analysis) -> String {
         let mut out = String::new();
         for l in self.diff.lines() {
             out += l;
             out.push('\n');
             if let Some(h) = self.hunks.iter().find(|h| h.header == l && !h.requirements.is_empty()) {
-                out += &format!("  ↳ {}\n", h.requirements.iter().map(|r| format!("{} {} {}", r.id, r.role, r.action)).collect::<Vec<_>>().join(" · "));
+                let mut by: IndexMap<&str, Vec<String>> = IndexMap::new();
+                for r in &h.requirements {
+                    by.entry(&r.id).or_default().push(format!("{} {}", r.role, r.action));
+                }
+                for (id, what) in by {
+                    out += &format!("  ↳ {id} {}{}\n", what.join(", "), a.snippet(id));
+                }
             }
         }
         out

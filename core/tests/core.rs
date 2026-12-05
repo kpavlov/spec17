@@ -1268,7 +1268,7 @@ fn changes_by_ref_commit_rename_delete_whitespace_and_history() {
     let fd = a.file_diff("tests/AT.kt", &o).unwrap();
     assert!(fd.diff.contains("+    check(22)") && fd.hunks.len() == 1, "{}", fd.diff);
     assert_eq!(fd.hunks[0].requirements.iter().map(|r| format!("{}:{}", r.id, r.role)).collect::<Vec<_>>(), ["AAA-02:test"]);
-    assert!(fd.text().contains("↳ AAA-02 test changed"), "{}", fd.text());
+    assert!(fd.text(&a).contains("↳ AAA-02 test changed"), "{}", fd.text(&a));
     assert!(a.file_diff("src/new.kt", &o).unwrap().diff.contains("rename from src/old.kt"));
     assert!(a.file_diff("notes.txt", &o).is_err(), "an unlisted (non-scanned) file is refused");
 
@@ -1506,4 +1506,28 @@ fn changes_and_status_filter_requirements_by_what_changed() {
     assert_eq!(status("spec"), ["KND-01"]);
     assert_eq!(status("src"), ["KND-03"]);
     assert!(spec17_core::changes::kinds(&["docs".into()]).is_err());
+}
+
+#[doc = "[SCAN-43]"]
+#[test]
+fn text_output_follows_a_listed_id_with_its_spec_text() {
+    let d = fixture("snippets");
+    let long = "word ".repeat(40);
+    write(&d, "specs/a.md", &format!("- **DEM\x2D01** MUST — {long}\n- **DEM\x2D02** MUST — short, see DEM\x2D01.\n"));
+    write(&d, "tests/DemoTests.swift", "@Test(\"[DEM\x2D99] unknown\") func a() {\n    #expect(true)\n}\n");
+    let a = Analysis::load(Some(&d)).unwrap();
+    let report = a.report().text(&a, 12);
+    assert!(report.contains("  DEM\x2D02 specs/a.md:2  short, see DEM\x2D01.\n"), "{report}");
+    let cut = spec17_core::report::chars(&a.s["DEM\x2D01"].text, 100);
+    assert!(cut.ends_with("word…") && cut.chars().count() <= 101, "{cut}");
+    assert!(report.contains(&format!("  DEM\x2D01 specs/a.md:1  {cut}\n")), "{report}");
+    // an ID in no spec has no text to show
+    assert!(report.contains("    DEM\x2D99 tests/DemoTests.swift:1\n"), "{report}");
+    let trace = a.trace("DEM\x2D02").unwrap().text(&a);
+    assert!(trace.contains(&format!("  cites:\n    DEM\x2D01  {cut}\n")), "{trace}");
+    // an issue with no ID keeps its words in order
+    write(&d, "specs/b.md", "### Requirement: no id\nIt SHALL work.\n");
+    let o = StatusOpts { issues: true, ..Default::default() };
+    let issues = Analysis::load(Some(&d)).unwrap().status(&o).unwrap().text(&o);
+    assert!(issues.contains("(not counted)  issue: Requirement"), "{issues}");
 }

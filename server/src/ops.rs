@@ -263,7 +263,7 @@ pub fn call(root: Option<&Path>, name: &str, args: &Value, dashboard: &str, mcp_
         }
         "diff" => {
             let d = a.file_diff(txt(args, "path"), &change_opts(args))?;
-            (d.text(), json!(d))
+            (d.text(&a), json!(d))
         }
         "history" => {
             let h = a.history(txt(args, "base"), txt(args, "head"), num(args, "limit").unwrap_or(50).clamp(1, 500) as usize, &change_opts(args))?;
@@ -279,7 +279,7 @@ pub fn call(root: Option<&Path>, name: &str, args: &Value, dashboard: &str, mcp_
             (b.iter().map(|(n, c)| format!("{}:{n} {} {} {} {}\n", txt(args, "path"), c.short, c.date, c.author, c.subject)).collect(), json!({"path": txt(args, "path"), "lines": b}))
         }
         "trace" => match a.trace(txt(args, "id")) {
-            Some(t) => (t.text(), json!(t)),
+            Some(t) => (t.text(&a), json!(t)),
             None => return Err(format!("{}: not in specs", txt(args, "id").to_uppercase()).into()),
         },
         // (API-07)

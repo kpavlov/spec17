@@ -353,19 +353,16 @@ fn serve(root: Option<PathBuf>, port: u16, ui_port: Option<u16>, no_open: bool, 
         }
         // (API-21) (API-23)
         if !stdio_mcp {
-            anstream::eprintln!("{}\n\n  workspace {}", color::paint(&format!("spec17 {LONG_VERSION}")), root.display());
+            eprint_colored(&format!("spec17 {LONG_VERSION}\n\n  workspace {}\n", root.display()), color::paint);
             if !no_ui {
-                eprintln!("  dashboard {}", state.dashboard);
+                eprint_colored(&format!("  dashboard {}\n", state.dashboard), color::paint);
             }
             if !no_http_mcp {
-                eprintln!("  mcp       http://127.0.0.1:{port}/mcp");
+                eprint_colored(&format!("  mcp       http://127.0.0.1:{port}/mcp\n"), color::paint);
                 let setup_ui = if no_ui { "" } else { "  (or use Settings in the dashboard)" };
                 match skill::status(Some(&root), port) {
-                    Ok(st) => skill::suggestions(&st).iter().for_each(|t| {
-                        let text = format!("  setup     {t}{setup_ui}\n");
-                        if anstream::AutoStream::choice(&std::io::stderr()) == anstream::ColorChoice::Never { eprint!("{text}") } else { anstream::eprint!("{}", color::paint(&text)) }
-                    }),
-                    Err(e) => eprintln!("  setup     could not check the install: {e}"),
+                    Ok(st) => skill::suggestions(&st).iter().for_each(|t| eprint_colored(&format!("  setup     {t}{setup_ui}\n"), color::paint)),
+                    Err(e) => eprint_colored(&format!("  setup     could not check the install: {e}\n"), color::paint),
                 }
             }
         }
@@ -412,6 +409,11 @@ fn serve(root: Option<PathBuf>, port: u16, ui_port: Option<u16>, no_open: bool, 
         rt.shutdown_background();
     }
     result
+}
+
+// (API-26) The same for stderr: startup lines and errors.
+fn eprint_colored(text: &str, paint: fn(&str) -> String) {
+    if anstream::AutoStream::choice(&std::io::stderr()) == anstream::ColorChoice::Never { eprint!("{text}") } else { anstream::eprint!("{}", paint(text)) }
 }
 
 // (API-26) Preserve escape sequences already present in the text when colour is off.
@@ -464,7 +466,7 @@ fn run(cli: Cli) -> Result<u8, String> {
         Cmd::Doctor { fix, port } => {
             let mut checks = doctor::run(cli.root.as_deref(), port);
             if fix && let Some(action) = doctor::suggested(&checks) {
-                eprint!("{}", doctor::index(cli.root.as_deref(), action)?);
+                eprint_colored(&doctor::index(cli.root.as_deref(), action)?, color::paint);
                 checks = doctor::run(cli.root.as_deref(), port);
             }
             if cli.json { println!("{}", serde_json::to_string_pretty(&checks).unwrap()) } else { print_text(&doctor::text(&checks)) }
@@ -501,7 +503,7 @@ fn run(cli: Cli) -> Result<u8, String> {
         Ok(r) => r,
         // a requirement that is not there is an answer, not a failure of the tool
         Err(e) if name == "trace" => {
-            println!("{e}");
+            print_colored(&format!("{e}\n"), color::paint_error);
             return Ok(1);
         }
         Err(e) => return Err(e.to_string()),
@@ -523,7 +525,7 @@ fn main() -> ExitCode {
         Ok(c) => ExitCode::from(c),
         Err(e) => {
             if !quiet {
-                eprintln!("{e}");
+                eprint_colored(&format!("{e}\n"), color::paint_error);
             }
             ExitCode::FAILURE
         }

@@ -95,10 +95,10 @@ spec17 status --missing
 <span style="font-weight:bold">SDD STATUS</span>
 specs: 1 files, 2 requirements | due 2: tested 1 (50%), src-only 0, none 1 | manual 0 | later 0 | retired 0
 problems: unimplemented 1 | untested 0 | unproven done 0 | later but built 0 | invalid tests 0 | spec issues 0 | dangling citations 0 | specs to compare 0 | total 1
-<span style="font-weight:bold"></span><span style="color:var(--warn)">note: no CodeGraph index, so test-to-code links and uncovered code are not checked</span>
+<span style="font-weight:bold;color:var(--warn)">note: no CodeGraph index, so test-to-code links and uncovered code are not checked</span>
 
-<span style="font-weight:bold">[unimplemented: due, no test and no code]</span> <span style="font-weight:bold"></span><span style="color:var(--warn)">1</span>
-  specs/greeter: GRT-02
+<span style="font-weight:bold">[unimplemented: due, no test and no code]</span> <span style="font-weight:bold;color:var(--warn)">1</span>
+  <span style="font-weight:bold">GRT-02</span> <span style="color:var(--info)">specs/greeter.md:4</span>  greet the world when no name is given.
 <span style="color:var(--muted)">  -&gt; spec17 status --missing</span>
 
 <span style="font-weight:bold">[untested: due, cited in code but no test]</span> <span style="color:var(--ok)">none</span>
@@ -109,7 +109,7 @@ problems: unimplemented 1 | untested 0 | unproven done 0 | later but built 0 | i
 
 <span style="font-weight:bold">[invalid tests]</span> <span style="color:var(--ok)">none</span>
 
-<span style="font-weight:bold">[comment-tagged]</span> <span style="font-weight:bold"></span><span style="color:var(--bad)">none</span><span style="color:var(--info)"></span>
+<span style="font-weight:bold">[comment-tagged]</span> <span style="color:var(--ok)">none</span>
 
 <span style="font-weight:bold">[specs to compare: code covered by 2+ requirements that do not cite each other]</span> <span style="color:var(--ok)">none</span>
 
@@ -117,22 +117,22 @@ problems: unimplemented 1 | untested 0 | unproven done 0 | later but built 0 | i
 
 <span style="font-weight:bold">[dangling citations (ID in no spec)]</span> <span style="color:var(--ok)">none</span>
 
-<span style="font-weight:bold">[code with no requirement]</span> <span style="font-weight:bold"></span><span style="color:var(--warn)">not checked (no CodeGraph index)</span>
+<span style="font-weight:bold">[code with no requirement]</span> <span style="font-weight:bold;color:var(--warn)">not checked (no CodeGraph index)</span>
 <span style="color:var(--muted)">  -&gt; spec17 status --uncovered [PATH]; triage per SKILL.md before writing requirements</span>
 
 $ spec17 trace GRT-01
-GRT-01 MUST specs/greeter.md:3
+<span style="font-weight:bold">GRT-01</span> <span style="font-weight:bold">MUST</span> <span style="color:var(--info)">specs/greeter.md:3</span>
   greet a person by name.
-tests:
-  tests/test_greeter.py:4  """[GRT-01] greets by name"""
-source cites (file:line  declaration):
-  src/greeter.py:2  greet  # (GRT-01) greet by name
-related code (types the tests name; * = also cites the ID):
+<span style="font-weight:bold">tests:</span>
+  <span style="color:var(--info)">tests/test_greeter.py:4</span>  """[GRT-01] greets by name"""
+<span style="font-weight:bold">source cites (file:line  declaration):</span>
+  <span style="color:var(--info)">src/greeter.py:2</span>  greet  # (GRT-01) greet by name
+<span style="font-weight:bold">related code (types the tests name; * = also cites the ID):</span>
   none found
 <span style="color:var(--muted)">next: codegraph explore "greet"</span>
 
 $ spec17 status --missing
-<span style="font-weight:bold">GRT-02</span> <span style="font-weight:bold"></span><span style="color:var(--bad)">none</span>     <span style="color:var(--info)">specs/greeter.md:4</span>  greet the world when no name is given.
+<span style="font-weight:bold">GRT-02</span> <span style="font-weight:bold;color:var(--bad)">none</span>     <span style="color:var(--info)">specs/greeter.md:4</span>  greet the world when no name is given.
 <span style="font-weight:bold">TOTAL 1/2 tested (50%) | src-only 0 | none 1 | manual 0 | later 0 (0 with tests/code)</span>
 </code></pre>
 
