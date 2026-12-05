@@ -6,9 +6,7 @@
 
 [Quickstart](https://spec17.dev/quickstart/) · [Review changes in your repo](https://spec17.dev/usage/#review-requirement-changes) · [Try a sample project](https://spec17.dev/quickstart/#try-an-example)
 
-[![build](https://github.com/kpavlov/spec17/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/kpavlov/spec17/actions/workflows/build.yml)
-
-[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/kpavlov/spec17)
+[![build](https://github.com/kpavlov/spec17/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/kpavlov/spec17/actions/workflows/build.yml) [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/kpavlov/spec17)
 
 ## What spec17 does
 
@@ -96,14 +94,26 @@ make bench JSON=1                               # one JSON document instead of a
 python3 bench/bench.py --help
 ```
 
-The first revision is the baseline. Compare the median times and check the output hashes to confirm that the results still match. The benchmark uses release builds, Python's standard library, and bullet specs without a CodeGraph index.
+The first revision is the baseline. Compare the median times and check the output hashes to confirm that the results still match. The benchmark uses release builds, Python's standard library, and bullet specs. It times each command without a CodeGraph index and, if `codegraph` is on your PATH, again on an indexed copy of the repository. Indexing time is not measured.
 
-Example from `make bench REVS="." SCALE=4 RUNS=10` on one Mac. The project had 8,000 requirements, 1,600 source files, 400 test files, and 400 docs. Times are in milliseconds.
+Example from `make bench REVS=v0.9.0 SCALE=4 RUNS=10` on one M4 Mac. The project had 8,000 requirements, 1,600 source files, 400 test files, and 400 docs. Times are in milliseconds.
+
+Without a CodeGraph index:
 
 | command | median | min | stdev |
 |---|--:|--:|--:|
-| `report` | 121.3 | 118.9 | 3.0 |
-| `status --all` | 148.1 | 145.5 | 2.4 |
-| `trace GEN-0001` | 123.1 | 121.7 | 1.7 |
+| `report` | 130.5 | 127.4 | 4.7 |
+| `status --all` | 150.8 | 149.4 | 0.7 |
+| `trace GEN-0001` | 128.3 | 126.2 | 1.4 |
+
+With a CodeGraph index (CodeGraph 1.6.2; 38,000 nodes and 36,000 edges):
+
+| command | median | min | stdev |
+|---|--:|--:|--:|
+| `report` | 1538.6 | 1527.9 | 8.3 |
+| `status --all` | 168.7 | 167.0 | 1.5 |
+| `trace GEN-0001` | 147.4 | 145.2 | 0.9 |
+
+The generated code has a simple call graph (only tests call functions, all the same one), so a real repository may behave differently.
 
 On that machine, runs varied by a few percent between sessions. Treat differences under about 3% as noise for this workload.

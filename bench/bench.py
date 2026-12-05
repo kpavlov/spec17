@@ -8,8 +8,9 @@
 
 Each rev is built once (release, UI not built) into target/bench/bin and cached by commit; `.` is rebuilt every time.
 The repo is generated deterministically into target/bench/repo-<scale>: bullets only, so every rev reads it the same way,
-with non-ASCII spec text (the em dash of a normal bullet, Cyrillic, CJK) and no CodeGraph index. Each command is a full
-load (`Analysis::load`), so the numbers are mostly scan time. Outputs are compared across revs: a speed-up must not change them.
+with non-ASCII spec text (the em dash of a normal bullet, Cyrillic, CJK). Each command is a full load (`Analysis::load`),
+timed twice: without a CodeGraph index, and, if `codegraph` is on PATH, on a copy of the repo indexed by it
+(target/bench/repo-<scale>-codegraph; indexing is not timed). Outputs are compared across revs: a speed-up must not change them.
 Stdlib only.
 """
 import argparse, hashlib, json, os, shutil, statistics, subprocess, sys, time
@@ -56,6 +57,17 @@ def generate(scale: int) -> Path:
         w(f"docs/guide/{f:03d}.md", f"# Guide {f}\n\nProse that mentions {ids[f % len(ids)]} in passing — and [a link](../guide/{(f + 1) % n_docs:03d}.md).\n" * 20)
     (repo / ".done").write_text("")
     return repo
+
+
+def index(repo: Path) -> Path:
+    """A copy of the generated repo with a CodeGraph index, so the plain one stays without."""
+    dst = repo.with_name(repo.name + "-codegraph")
+    if not (dst / ".indexed").exists():
+        shutil.rmtree(dst, ignore_errors=True)
+        shutil.copytree(repo, dst)
+        subprocess.run(["codegraph", "init", "-y", str(dst)], check=True, stdout=sys.stderr)
+        (dst / ".indexed").write_text("")
+    return dst
 
 
 def sha(rev: str) -> str:
@@ -110,29 +122,39 @@ def main():
     a = ap.parse_args()
     repo = generate(a.scale)
     print(f"repo: {repo}", file=sys.stderr)
+    repos = {False: repo}
+    if shutil.which("codegraph"):
+        repos[True] = index(repo)
+    else:
+        print("codegraph is not on PATH: skipping the indexed runs", file=sys.stderr)
     bins = {}
     for rev in a.revs:
         print(f"building {rev} …", file=sys.stderr)
         bins[rev] = build(rev)
     revs = [{"rev": r, "commit": "worktree" if r == "." else sha(r)} for r in bins]
     rows = []
-    for cmd in COMMANDS:
-        for rev, b in bins.items():
-            ts, h = run(b, repo, cmd, a.runs)
-            rows.append({"command": " ".join(cmd), "rev": rev, "median_ms": round(statistics.median(ts), 1), "min_ms": round(min(ts), 1), "stdev_ms": round(statistics.pstdev(ts), 1), "output": h})
+    for graph, root in repos.items():
+        for cmd in COMMANDS:
+            for rev, binary in bins.items():
+                ts, h = run(binary, root, cmd, a.runs)
+                rows.append({"command": " ".join(cmd), "codegraph": graph, "rev": rev, "median_ms": round(statistics.median(ts), 1), "min_ms": round(min(ts), 1), "stdev_ms": round(statistics.pstdev(ts), 1), "output": h})
     base = a.revs[0]
     for r in rows:  # change of the median against the first rev, the baseline: negative is faster
-        b = next(x for x in rows if x["command"] == r["command"] and x["rev"] == base)
+        b = next(x for x in rows if (x["command"], x["codegraph"], x["rev"]) == (r["command"], r["codegraph"], base))
         r["vs_baseline_pct"] = round((r["median_ms"] / b["median_ms"] - 1) * 100, 1)
-    differs = sorted({r["command"] for r in rows if any(x["command"] == r["command"] and x["output"] != r["output"] for x in rows)})
+    label = lambda r: r["command"] + (" (CodeGraph)" if r["codegraph"] else "")
+    differs = sorted({label(r) for r in rows if any(label(x) == label(r) and x["output"] != r["output"] for x in rows)})
     if a.json:
         print(json.dumps({"baseline": base, "revs": revs, "scale": a.scale, "runs": a.runs, "unit": "ms", "results": rows, "same_output": not differs, "output_differs": differs}, indent=2))
         return
     print(f"Baseline `{base}`; scale {a.scale}, {a.runs} runs, wall time per command (ms). Revs: " + ", ".join(f"`{r['rev']}` = {r['commit']}" for r in revs) + ".\n")
-    print("| command | rev | median | min | stdev | vs baseline | output |")
-    print("|---|---|--:|--:|--:|--:|---|")
-    for r in rows:
-        print(f"| {r['command']} | {r['rev']} | {r['median_ms']} | {r['min_ms']} | {r['stdev_ms']} | {r['vs_baseline_pct']:+.1f}% | {r['output']} |")
+    for graph in repos:
+        print(("\nWith" if graph else "Without") + " a CodeGraph index:\n")
+        print("| command | rev | median | min | stdev | vs baseline | output |")
+        print("|---|---|--:|--:|--:|--:|---|")
+        for r in rows:
+            if r["codegraph"] == graph:
+                print(f"| {r['command']} | {r['rev']} | {r['median_ms']} | {r['min_ms']} | {r['stdev_ms']} | {r['vs_baseline_pct']:+.1f}% | {r['output']} |")
     print("\nOutput: " + ("same for every rev." if not differs else "DIFFERS for " + ", ".join(differs) + "."))
 
 
