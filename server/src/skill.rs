@@ -83,7 +83,25 @@ fn read_config(f: &Path) -> Result<Option<Map<String, Value>>, String> {
 
 fn write_config(f: &Path, m: Map<String, Value>) -> Result<(), String> {
     let text = serde_json::to_string_pretty(&Value::Object(m)).map_err(|e| e.to_string())? + "\n";
-    std::fs::write(f, text).map_err(|e| format!("{}: {e}", f.display()))
+    replace_file(f, &text).map_err(|e| format!("{}: {e}", f.display()))
+}
+
+// (SETUP-16)
+/// Writes beside the file and renames over it, so a failed write leaves the old one. A symlink and the permissions are kept.
+fn replace_file(f: &Path, text: &str) -> std::io::Result<()> {
+    let target = f.canonicalize().unwrap_or_else(|_| f.to_path_buf());
+    let mut tmp = target.clone().into_os_string();
+    tmp.push(format!(".{}.tmp", std::process::id()));
+    let tmp = PathBuf::from(tmp);
+    let write = || {
+        std::fs::write(&tmp, "")?;
+        if let Ok(m) = std::fs::metadata(&target) {
+            std::fs::set_permissions(&tmp, m.permissions())?; // before the content: it may hold tokens
+        }
+        std::fs::write(&tmp, text)?;
+        std::fs::rename(&tmp, &target)
+    };
+    write().inspect_err(|_| { let _ = std::fs::remove_file(&tmp); })
 }
 
 // (SETUP-01, SETUP-02)
@@ -587,5 +605,22 @@ mod tests {
         assert!(matches!(remove_codegraph(&d).unwrap().1, McpChange::Removed));
         let v: Value = serde_json::from_str(&std::fs::read_to_string(&f).unwrap()).unwrap();
         assert_eq!(v, json!({"mcpServers": {}}));
+    }
+
+    #[cfg(unix)]
+    #[doc = "[SETUP-16]"]
+    #[test]
+    fn config_rewrite_keeps_symlink_and_permissions() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let d = tmp("atomic");
+        let real = d.join("real.json");
+        std::fs::write(&real, "{}").unwrap();
+        std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o600)).unwrap();
+        symlink(&real, d.join(".mcp.json")).unwrap();
+        add_mcp(&d, 7411).unwrap();
+        assert!(d.join(".mcp.json").symlink_metadata().unwrap().is_symlink());
+        assert!(std::fs::read_to_string(&real).unwrap().contains("spec17"));
+        assert_eq!(real.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(std::fs::read_dir(&d).unwrap().count(), 2, "no temporary file left");
     }
 }

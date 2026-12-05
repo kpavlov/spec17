@@ -1585,3 +1585,55 @@ fn text_output_follows_a_listed_id_with_its_spec_text() {
     let issues = Analysis::load(Some(&d)).unwrap().status(&o).unwrap().text(&o);
     assert!(issues.contains("(not counted)  issue: Requirement"), "{issues}");
 }
+
+#[cfg(unix)]
+#[doc = "[SCAN-10, SCAN-18]"]
+#[test]
+fn a_repo_without_commits_lists_changes_and_reads_no_outside_symlink() {
+    let d = scratch("unborn");
+    let outside = scratch("unborn-outside.txt");
+    fs::write(&outside, "TOPSECRET\n").unwrap();
+    write(&d, "specs/a.md", "- **AAA-01** MUST — one.\n");
+    write(&d, "src/a.py", "x = 1\n");
+    std::os::unix::fs::symlink(&outside, d.join("src/leak.py")).unwrap();
+    for args in [&["init", "-q"][..], &["add", "specs"]] {
+        assert!(std::process::Command::new("git").args(args).current_dir(&d).status().unwrap().success());
+    }
+    let a = Analysis::load(Some(&d)).unwrap();
+    let o = spec17_core::changes::ChangeOpts { show_all: true, ..Default::default() };
+    let c = a.changes(&o).unwrap();
+    assert!(c.files.iter().any(|f| f.path == "specs/a.md" && f.stage == "staged"));
+    assert!(!a.file_diff("src/leak.py", &o).unwrap().diff.contains("TOPSECRET"));
+    assert!(a.file_diff("specs/a.md", &o).unwrap().diff.contains("AAA-01"));
+    assert!(a.history("", "", 50, &o).unwrap().commits.is_empty());
+    assert!(a.blame_commits().unwrap().is_empty());
+}
+
+#[doc = "[API-12]"]
+#[test]
+fn an_unreadable_ignore_file_is_left_alone() {
+    let d = scratch("ignore-bytes");
+    fs::create_dir_all(&d).unwrap();
+    fs::write(d.join(".spec17ignore"), b"# caf\xe9\n/keep/\n").unwrap();
+    assert!(spec17_core::detect::Ignore::set_module_hidden(&d, "x", true, || true).is_err());
+    assert_eq!(fs::read(d.join(".spec17ignore")).unwrap(), b"# caf\xe9\n/keep/\n");
+}
+
+#[doc = "[GRAPH-07]"]
+#[test]
+fn uncovered_checks_every_source_folder() {
+    let d = scratch("uncovered-dirs");
+    write(&d, "spec17.json", r#"{"tests":["tests"],"src":["src","lib"],"ext":["swift"]}"#);
+    write(&d, "SPEC.md", "- DEM-01 MUST — a.\n");
+    write(&d, "src/Demo.swift", "\n\n\n\n");
+    write(&d, "lib/Other.swift", "\n\n\n\n");
+    index(&d, true);
+    Connection::open(d.join(".codegraph/codegraph.db")).unwrap().execute_batch("insert into nodes values ('o1','struct','Other','Other','lib/Other.swift',1,3,'internal');").unwrap();
+    for f in ["src/Demo.swift", "lib/Other.swift"] {
+        stamp(&d, f);
+    }
+    let u = Analysis::load(Some(&d)).unwrap().uncovered("", 5, 1).unwrap().unwrap();
+    let mut files: Vec<_> = u.files.iter().map(|f| f.file.clone()).collect();
+    files.sort();
+    assert_eq!(files, ["lib/Other.swift", "src/Demo.swift"]);
+}

@@ -185,7 +185,7 @@ fn required(mut schema: Value, field: &str) -> Value {
     schema
 }
 
-fn merge(mut a: Value, b: Value) -> Value {
+pub(crate) fn merge(mut a: Value, b: Value) -> Value {
     a.as_object_mut().unwrap().extend(b.as_object().unwrap().clone());
     a
 }

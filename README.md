@@ -102,17 +102,17 @@ Without a CodeGraph index:
 
 | command | median | min | stdev |
 |---|--:|--:|--:|
-| `report` | 135.3 | 133.0 | 5.4 |
-| `status --all` | 168.9 | 157.7 | 6.5 |
-| `trace GEN-0001` | 137.2 | 134.5 | 5.0 |
+| `report` | 135.0 | 133.7 | 1.0 |
+| `status --all` | 156.2 | 154.8 | 2.0 |
+| `trace GEN-0001` | 133.7 | 132.6 | 0.9 |
 
 With a CodeGraph index (CodeGraph 1.6.2; 38,000 nodes and 36,000 edges):
 
 | command | median | min | stdev |
 |---|--:|--:|--:|
-| `report` | 220.3 | 218.2 | 6.4 |
-| `status --all` | 183.6 | 178.0 | 4.0 |
-| `trace GEN-0001` | 154.9 | 152.8 | 2.6 |
+| `report` | 220.6 | 217.3 | 1.3 |
+| `status --all` | 176.6 | 175.5 | 0.7 |
+| `trace GEN-0001` | 153.7 | 152.5 | 0.8 |
 
 The generated code has a simple call graph (only tests call functions, all the same one), so a real repository may behave differently.
 

@@ -140,12 +140,36 @@ impl Project {
         self.git(&args.iter().map(String::as_str).collect::<Vec<_>>())
     }
 
+    // (SCAN-10) git lists a symlink wherever it points; only one that stays inside is read
+    fn untracked_text(&self, rel: &str) -> Option<String> {
+        if !self.confined(rel) { return None; }
+        std::fs::read_to_string(self.root.join(rel)).ok()
+    }
+
+    fn has_head(&self) -> bool {
+        self.git(&["rev-parse", "--verify", "-q", "HEAD"]).is_ok()
+    }
+
+    /// What `HEAD` stands for: before the first commit, git's empty tree.
+    fn head_base(&self) -> Result<String, String> {
+        if self.has_head() { return Ok("HEAD".into()); }
+        // no stdin: the hash of an empty tree, whatever the repo's hash algorithm
+        Ok(self.git(&["hash-object", "-t", "tree", "--stdin"])?.trim().to_string())
+    }
+
+    fn diff_args(&self, o: &ChangeOpts, extra: &[&str]) -> Result<Vec<String>, String> {
+        if o.commit.is_empty() && o.reference() == "HEAD" {
+            return diff_args(&ChangeOpts { reference: self.head_base()?, ..o.clone() }, extra);
+        }
+        diff_args(o, extra)
+    }
+
     fn patch_hunks(&self, o: &ChangeOpts) -> Result<IndexMap<String, Vec<Hunk>>, String> {
         let mut extra = vec!["-U0"];
         if o.ignore_whitespace {
             extra.push("-w");
         }
-        Ok(parse_hunks(&self.run(diff_args(o, &extra)?)?))
+        Ok(parse_hunks(&self.run(self.diff_args(o, &extra)?)?))
     }
 
     // (SCAN-18)
@@ -159,10 +183,10 @@ impl Project {
 
     /// `file_changes` with the `-U0` hunks already parsed (`patch`, needed for `ignore_whitespace`), so a caller that wants both runs git once.
     fn list_changes(&self, o: &ChangeOpts, patch: Option<&IndexMap<String, Vec<Hunk>>>) -> Result<Vec<FileChange>, String> {
-        let names = self.run(diff_args(o, &["--name-status"])?)?;
+        let names = self.run(self.diff_args(o, &["--name-status"])?)?;
         let kept: Option<HashSet<&String>> = patch.filter(|_| o.ignore_whitespace).map(|p| p.keys().collect());
         let set = |a: &[&str]| self.git(a).unwrap_or_default().lines().map(str::to_owned).collect::<HashSet<String>>();
-        let (cached, unstaged) = if o.commit.is_empty() { (set(&["diff", "--cached", "--name-only", "--relative", "HEAD", "--"]), set(&["diff", "--name-only", "--relative", "--"])) } else { Default::default() };
+        let (cached, unstaged) = if o.commit.is_empty() { (set(&["diff", "--cached", "--name-only", "--relative", &self.head_base()?, "--"]), set(&["diff", "--name-only", "--relative", "--"])) } else { Default::default() };
         let mut out = vec![];
         for l in names.lines() {
             let mut it = l.split('\t');
@@ -193,7 +217,7 @@ impl Project {
     /// `out` (the `-U0` hunks of the diff) plus one hunk of additions per untracked file, without what the ignore files hide.
     fn hunks(&self, o: &ChangeOpts, files: &[FileChange], mut out: IndexMap<String, Vec<Hunk>>) -> Result<IndexMap<String, Vec<Hunk>>, String> {
         for f in files.iter().filter(|f| f.stage == "untracked") {
-            let added: Vec<String> = std::fs::read_to_string(self.root.join(&f.path)).map(|t| t.lines().map(str::to_owned).collect()).unwrap_or_default();
+            let added: Vec<String> = self.untracked_text(&f.path).map(|t| t.lines().map(str::to_owned).collect()).unwrap_or_default();
             out.insert(f.path.clone(), vec![Hunk { header: format!("@@ -0,0 +1,{} @@", added.len()), new_start: 1, new_len: added.len() as i64, removed: vec![], added }]);
         }
         out.retain(|p, _| o.show_ignored || !self.ignored(p));
@@ -211,6 +235,10 @@ impl Project {
     /// empty), newest first. Without a base, or when `head` is on it, the last `limit` commits of `head` (`on_base`).
     pub fn history(&self, base: &str, head: &str, limit: usize) -> Result<History, String> {
         let head = if head.is_empty() { "HEAD" } else { safe(head)? };
+        if head == "HEAD" && !self.has_head() {
+            let uncommitted = self.file_changes(&ChangeOpts::default())?.len();
+            return Ok(History { base: None, head: head.into(), on_base: true, uncommitted, commits: vec![] });
+        }
         let exists = |r: &str| self.git(&["rev-parse", "--verify", "-q", &format!("{r}^{{commit}}")]).is_ok();
         let base = if base.is_empty() { ["main", "master", "origin/main", "origin/master"].into_iter().find(|r| exists(r)).map(str::to_owned) } else { Some(safe(base)?.to_string()) };
         let list = |range: &str| -> Result<Vec<Commit>, String> {
@@ -416,7 +444,7 @@ impl Analysis {
     /// The new-side text of a file: the working tree, the index (`staged`), or the explained commit.
     fn new_lines(&self, o: &ChangeOpts, f: &str) -> Rc<Vec<String>> {
         if o.commit.is_empty() && !o.staged {
-            return self.p.lines(f);
+            return if self.p.confined(f) { self.p.lines(f) } else { Default::default() };
         }
         Rc::new(self.p.git(&["show", &format!("{}:./{f}", o.commit)]).map(|t| crate::scan::clean(&t).lines().map(str::to_owned).collect()).unwrap_or_default())
     }
@@ -581,6 +609,9 @@ impl Analysis {
     /// {requirement ID: the newest commit that touched its lines}, by `git blame` of each spec file. A requirement with a line not
     /// committed yet, or in a file git does not know, is left out: it has no commit to review.
     pub fn blame_commits(&self) -> Result<IndexMap<String, Commit>, String> {
+        if !self.p.has_head() {
+            return Ok(IndexMap::new());
+        }
         let mut by_file: IndexMap<&str, Vec<&crate::scan::Spec>> = IndexMap::new();
         for s in self.s.values().filter(|s| s.mark != "ref") {
             by_file.entry(s.file.as_str()).or_default().push(s);
@@ -617,10 +648,26 @@ impl Analysis {
     pub fn history(&self, base: &str, head: &str, limit: usize, o: &ChangeOpts) -> Result<History, String> {
         let mut h = self.p.history(base, head, limit)?;
         let kinds = Kinds::of(&self.p);
-        h.commits.retain(|c| {
-            let o = ChangeOpts { commit: c.sha.clone(), ..o.clone() };
-            self.p.file_changes(&o).is_ok_and(|fs| fs.iter().any(|f| o.show_all || !kinds.roles(&f.path).is_empty()))
-        });
+        let shows = |f: &str| (o.show_ignored || !self.p.ignored(f)) && (o.show_all || !kinds.roles(f).is_empty());
+        if o.ignore_whitespace {
+            // `--name-status` does not honour `-w`, so this needs a patch per commit
+            h.commits.retain(|c| {
+                let o = ChangeOpts { commit: c.sha.clone(), ..o.clone() };
+                self.p.file_changes(&o).is_ok_and(|fs| fs.iter().any(|f| shows(&f.path)))
+            });
+        } else if !h.commits.is_empty() {
+            // one `git log` for all of them
+            let mut a = vec!["log", "--no-walk=unsorted", "--format=%x1e%H", "--diff-merges=first-parent", "--name-status", "-M", "--relative"];
+            a.extend(h.commits.iter().map(|c| c.sha.as_str()));
+            a.push("--");
+            let log = self.p.git(&a)?;
+            let kept: HashSet<&str> = log.split('\u{1e}').filter_map(|block| {
+                let mut ls = block.lines();
+                let sha = ls.next()?;
+                ls.filter_map(|l| l.split_once('\t').and_then(|(_, f)| f.rsplit('\t').next())).any(shows).then_some(sha)
+            }).collect();
+            h.commits.retain(|c| kept.contains(c.sha.as_str()));
+        }
         Ok(h)
     }
 
@@ -683,17 +730,17 @@ impl Analysis {
         let f = files.iter().find(|f| f.path == path && (o.show_all || !kinds.roles(path).is_empty())).ok_or_else(|| format!("{path}: not a changed file"))?.clone();
         let paths: Vec<String> = f.old_path.iter().cloned().chain([f.path.clone()]).collect();
         let text = if f.stage == "untracked" {
-            match std::fs::read_to_string(self.p.root.join(path)) {
-                Ok(t) => format!("--- /dev/null\n+++ b/{path}\n@@ -0,0 +1,{} @@\n{}", t.lines().count(), t.lines().map(|l| format!("+{l}\n")).collect::<String>()),
-                Err(_) => format!("Binary or unreadable file {path}\n"),
+            match self.p.untracked_text(path) {
+                Some(t) => format!("--- /dev/null\n+++ b/{path}\n@@ -0,0 +1,{} @@\n{}", t.lines().count(), t.lines().map(|l| format!("+{l}\n")).collect::<String>()),
+                None => format!("Binary or unreadable file {path}\n"),
             }
         } else {
-            let mut a = diff_args(o, if o.ignore_whitespace { &["-w"] } else { &[] })?;
+            let mut a = self.p.diff_args(o, if o.ignore_whitespace { &["-w"] } else { &[] })?;
             a.extend(paths.clone());
             self.p.run(a)?
         };
         // the same file at -U0 says what each hunk touches; a context hunk takes the notes of the -U0 hunks that start inside it
-        let mut z = diff_args(o, if o.ignore_whitespace { &["-U0", "-w"] } else { &["-U0"] })?;
+        let mut z = self.p.diff_args(o, if o.ignore_whitespace { &["-U0", "-w"] } else { &["-U0"] })?;
         z.extend(paths);
         let zero = if f.stage == "untracked" { self.p.hunks(o, &files, IndexMap::new())?.shift_remove(path).unwrap_or_default() } else { parse_hunks(&self.p.run(z)?).shift_remove(path).unwrap_or_default() };
         let roles = kinds.roles(path);

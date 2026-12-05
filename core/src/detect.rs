@@ -219,7 +219,12 @@ impl Ignore {
         let want = module.trim_matches('/');
         let line = format!("/{want}/");
         let file = root.join(".spec17ignore");
-        let mut text = std::fs::read_to_string(&file).unwrap_or_default();
+        // only a missing file is empty: anything else unreadable must not be overwritten
+        let mut text = match std::fs::read_to_string(&file) {
+            Ok(t) => t,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(e) => return Err(format!(".spec17ignore: {e}; left untouched")),
+        };
         let is_hidden = Self::hidden_modules(root).iter().any(|m| m == want);
         if hidden {
             if want == "." || want.contains(['*', '?', '[', '\\', '\n']) || !listed() {

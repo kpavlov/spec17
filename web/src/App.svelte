@@ -3,7 +3,7 @@
   import { call, embedded, onToolInput, read, watch } from "$lib/transport";
   import { parse } from "$lib/router";
   import { nav, navigate, plainReq, DOCS as docs } from "$lib/nav.svelte";
-  import { data, load, loadCount } from "$lib/data.svelte";
+  import { data, load, loadCount, ALL_ROWS } from "$lib/data.svelte";
   import { setupState, loadSetup } from "$lib/setup.svelte";
   import { filters, states, facets, facetShortcuts, clearReqFilters, selected, options, actionable, openFilterMenu } from "$lib/requirements/filterState.svelte";
   import { writeValues } from "$lib/requirements/filters";
@@ -176,15 +176,24 @@
   let reloadTimer: ReturnType<typeof setTimeout> | undefined;
   // throttled: the first push reloads at once, a burst after it collapses into one trailing reload at most every 2 s
   let lastLoad = 0;
+  let pushing = false; // the push stream is open; not `data.up`, which a load or a poll also sets
   $effect(() => watch(["spec17://report", "spec17://status", "spec17://changes"], () => {
     clearTimeout(reloadTimer);
     reloadTimer = setTimeout(() => { lastLoad = Date.now(); load().catch(() => {}); }, Math.max(0, lastLoad + 2000 - Date.now()));
-  }, (s) => (data.up = s)));
-  // fallback when no push arrives (embedded host, a dropped stream, a proxy that buffers): every 30 s, reload only if the report changed
+  }, (s) => (data.up = pushing = s)));
+  // fallback when no push arrives (embedded host, a dropped stream, a proxy that buffers): every 30 s, reload only if something changed
   $effect(() => {
     const t = setInterval(async () => {
       if (document.hidden) return;
-      try { if (JSON.stringify((await call("report", { limit: 1000 })).data) !== JSON.stringify(untrack(() => data.report))) await load(); data.up = true; } catch { data.up = false; /* the next tick retries */ }
+      try {
+        // (WEB-82) with push, the report alone is a cheap check for what push misses; without it, an edit of a requirement's
+        // text or of a diff must show too, so compare the rows and the changes
+        const full = !pushing;
+        const [r, s, c] = await Promise.all([call("report", { limit: 1000 }), full ? call("status", ALL_ROWS) : null, full ? call("changes").then((x) => x.data, () => null) : null]);
+        const seen = untrack(() => JSON.stringify(full ? [data.report, data.rows, data.changes ?? null] : [data.report]));
+        if (JSON.stringify(full ? [r.data, s!.data.rows, c] : [r.data]) !== seen) await load();
+        data.up = true;
+      } catch { data.up = false; /* the next tick retries */ }
     }, 30_000);
     return () => clearInterval(t);
   });

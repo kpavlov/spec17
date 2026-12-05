@@ -510,6 +510,11 @@ impl Project {
         self.ignore.hides(rel)
     }
 
+    /// Whether a repo file, symlinks resolved, stays inside the root or `ALLOWED_PATHS`.
+    pub(crate) fn confined(&self, rel: &str) -> bool {
+        detect::confined(&self.root, rel, &self.allow)
+    }
+
     pub fn lines(&self, rel: &str) -> Rc<Vec<String>> {
         self.snapshot(rel).0
     }

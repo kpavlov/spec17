@@ -218,17 +218,6 @@ impl ChangeArgs {
     }
 }
 
-trait Merged {
-    fn merged(self, other: serde_json::Value) -> serde_json::Value;
-}
-
-impl Merged for serde_json::Value {
-    fn merged(mut self, other: serde_json::Value) -> serde_json::Value {
-        self.as_object_mut().unwrap().extend(other.as_object().unwrap().clone());
-        self
-    }
-}
-
 #[derive(Args)]
 struct StatusArgs {
     #[arg(long)]
@@ -445,7 +434,7 @@ fn spec_diffs(root: Option<&std::path::Path>, opts: serde_json::Value) -> Result
     let (_, changes) = call("changes", &opts)?;
     let (mut text, mut diffs) = (String::new(), vec![]);
     for f in changes["files"].as_array().into_iter().flatten().filter(|f| f["kind"] == "spec") {
-        let (t, d) = call("diff", &json!({"path": f["path"]}).merged(opts.clone()))?;
+        let (t, d) = call("diff", &ops::merge(json!({"path": f["path"]}), opts.clone()))?;
         text += &t;
         diffs.push(d);
     }
@@ -492,9 +481,9 @@ fn run(cli: Cli) -> Result<u8, String> {
             _ => ("status", s.json()),
         },
         Cmd::Trace { id, .. } => ("trace", json!({"id": id})),
-        Cmd::Changes { c, changed_kind } => ("changes", c.json().merged(json!({"changed_kind": changed_kind}))),
-        Cmd::Diff { path, c } => ("diff", json!({"path": path}).merged(c.json())),
-        Cmd::History { base, head, limit, c } => ("history", json!({"base": base, "head": head, "limit": limit}).merged(c.json())),
+        Cmd::Changes { c, changed_kind } => ("changes", ops::merge(c.json(), json!({"changed_kind": changed_kind}))),
+        Cmd::Diff { path, c } => ("diff", ops::merge(json!({"path": path}), c.json())),
+        Cmd::History { base, head, limit, c } => ("history", ops::merge(json!({"base": base, "head": head, "limit": limit}), c.json())),
         Cmd::Overlap { path, all } => ("overlap", json!({"path": path, "all": all})),
         Cmd::Uncovered { path, fanin, min_lines } => ("uncovered", json!({"path": path, "fanin": fanin, "min": min_lines})),
         Cmd::Serve { .. } | Cmd::Install { .. } | Cmd::Uninstall { .. } | Cmd::Doctor { .. } => return Err("not a tool command".into()),
