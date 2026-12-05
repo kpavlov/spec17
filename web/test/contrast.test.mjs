@@ -53,21 +53,40 @@ test("secondary text reaches WCAG 4.5:1 and APCA Lc 60", () => {
 test("coloured text reaches WCAG 4.5:1, control borders and the focus ring 3:1", () => {
   check(["accent", "brand", "accent-2", "ok", "warn", "bad", "info"], ["bg", "card"], 4.5, wcag, "WCAG");
   check(["fg", "muted"], ["diff-bg"], 4.5, wcag, "WCAG");
+  check(["fg", "muted", "accent"], ["diff-add", "diff-del"], 4.5, wcag, "WCAG");
   check(["fg"], ["btn-bg"], 4.5, wcag, "WCAG");
   check(["line-strong", "accent"], SURFACES, 3, wcag, "WCAG");
 });
 
+// a token's colour in theme `t`: a light-dark() pair, a var() alias, or color-mix() of two tokens (one for both themes, or one each)
+const hex = (v) => "#" + v.map((c) => Math.round(c * 255).toString(16).padStart(2, "0")).join("");
+const resolve = (name, t) => {
+  if (pairs[name]) return pairs[name][t];
+  const value = css.match(new RegExp(`--${name}:\\s*([^;]+);`))?.[1] ?? "";
+  const alias = value.match(/^var\(--([\w-]+)\)$/);
+  if (alias) return resolve(alias[1], t);
+  const mixes = [...value.matchAll(/color-mix\(in srgb, var\(--([\w-]+)\) (\d+)%, var\(--([\w-]+)\)\)/g)];
+  assert.ok(mixes.length, `--${name} is a colour this test can read`);
+  const [, over, percent, under] = mixes[t] ?? mixes[0];
+  const p = Number(percent) / 100, base = rgb(resolve(under, t));
+  return hex(rgb(resolve(over, t)).map((c, i) => c * p + base[i] * (1 - p)));
+};
+const readable = (text, on) => {
+  for (const [t, theme] of THEMES.entries()) {
+    const got = wcag(resolve(text, t), resolve(on, t));
+    assert.ok(got >= 4.5, `${theme}: --${text} on --${on} is ${got.toFixed(2)}`);
+  }
+};
+
 // [WEB-63]
 test("accent text stays at WCAG 4.5:1 on the tints: selected row, hover, the selected item", () => {
-  for (const name of ["tint-sel", "tint-btn", "tint-on"]) {
-    const [, percent, under] = css.match(new RegExp(`--${name}:\\s*color-mix\\(in srgb, var\\(--accent\\) (\\d+)%, var\\(--([\\w-]+)\\)`));
-    const p = Number(percent) / 100;
-    for (const [t, theme] of THEMES.entries()) {
-      const accent = pairs.accent[t], base = rgb(pairs[under][t]);
-      const tint = "#" + rgb(accent).map((c, i) => Math.round((c * p + base[i] * (1 - p)) * 255).toString(16).padStart(2, "0")).join("");
-      assert.ok(wcag(accent, tint) >= 4.5, `${theme}: --${name} ${wcag(accent, tint).toFixed(2)}`);
-    }
-  }
+  for (const name of ["tint-sel", "tint-btn", "tint-on"]) readable("accent", name);
+});
+
+// [WEB-63]
+test("selected and hovered controls stay at WCAG 4.5:1", () => {
+  for (const on of ["accent", "accent-hover", "btn-active-hover"]) readable("card", on);
+  readable("btn-fg-hover", "btn-bg-hover");
 });
 
 // [WEB-63]

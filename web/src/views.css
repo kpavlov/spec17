@@ -8,6 +8,7 @@ a.tab:hover { background: var(--tint-btn); color: var(--accent); }
 a.tab.on { background: var(--tint-on); color: var(--accent); font-weight: var(--weight-semibold); box-shadow: var(--nav-current); }
 .badge { display: inline-block; min-width: 18px; margin-left: 6px; padding: 0 5px; border-radius: 2px; font-size: var(--text-sm); font-weight: var(--weight-semibold); line-height: 1.3; text-align: center; color: var(--card); background: var(--tone); }
 a.tab.on .badge { outline: 1px solid var(--raised); }
+@media (forced-colors: active) { a.tab.on { outline: 2px solid Highlight; } } /* (WEB-79) the current page: the tint and shadow are dropped */
 
 /* blocks and headings */
 .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; box-shadow: var(--shadow); }
@@ -45,10 +46,9 @@ pre.log { margin-top: 12px; padding: 10px 14px; background: var(--raised); borde
 .filter-chip button { display: grid; place-items: center; min-height: 24px; min-width: 0; border: 0; background: transparent; color: inherit; font-size: var(--text-sm); line-height: 1.2; padding: 2px 4px 2px 8px; overflow-wrap: anywhere; }
 .filter-chip button:last-child { flex: 0 0 24px; padding: 0; font-size: 1rem; line-height: 1; }
 .filter-chip button:hover:not(:disabled) { background: color-mix(in srgb, currentColor 12%, transparent); color: inherit; }
-.filter-toggle:is([aria-pressed=true], [aria-expanded=true]) { background: var(--accent); color: var(--card); }
-.filter-toggle:is([aria-pressed=true], [aria-expanded=true]):hover:not(:disabled) { background: var(--btn-active-hover); color: var(--card); }
+.filter-toggle.on { font-weight: inherit; } /* the selected look is app.css `button.on`; no bold, so opening does not move the toolbar */
 .filter-toggle .n { margin-inline-start: 2px; font-variant-numeric: tabular-nums; font-weight: var(--weight-semibold); color: var(--accent); }
-.filter-toggle[aria-expanded=true] .n { color: inherit; }
+.filter-toggle.on .n { color: inherit; }
 @media (max-width: 48rem) { .req-toolbar { flex-wrap: wrap; } .req-toolbar input:not([type=checkbox]) { flex-basis: 100%; } }
 
 /* requirement lists (WEB-43): one line a row, the text takes what the other columns leave */

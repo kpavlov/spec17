@@ -9,5 +9,5 @@
   const toggled = (e: ToggleEvent) => { open = e.newState === "open"; if (open) place(e.currentTarget as HTMLElement, trigger); };
 </script>
 
-<button bind:this={trigger} type="button" class="filter-toggle" popovertarget="filter-menu" {disabled} {title} aria-expanded={open} aria-label={active ? `+ Filter, ${active} active` : "+ Filter"}>+ Filter{#if active}<span class="n">{active}</span>{/if}</button>
+<button bind:this={trigger} type="button" class="filter-toggle" class:on={open} popovertarget="filter-menu" {disabled} {title} aria-expanded={open} aria-label={active ? `+ Filter, ${active} active` : "+ Filter"}>+ Filter{#if active}<span class="n">{active}</span>{/if}</button>
 <div class="req-options" id="filter-menu" popover="auto" role="group" aria-label="Filters" ontoggle={toggled}>{@render children()}</div>

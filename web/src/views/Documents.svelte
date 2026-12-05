@@ -37,7 +37,7 @@
   <div class="page">
     <div class="bar">
       <ViewSeg />
-      <button type="button" class="filter-toggle" aria-pressed={treeOpen} title="Show or hide the document tree" onclick={toggleTree}>Files</button>
+      <button type="button" class="filter-toggle" class:on={treeOpen} aria-pressed={treeOpen} title="Show or hide the document tree" onclick={toggleTree}>Files</button>
       {#if showChanged}<Seg label="Changes" options={changedSeg(specFiles.filter((x) => fileOf.has(x)).length)} value={onlyChanged ? "changed" : "all"} onpick={pickChanged} />{/if}
     </div>
     <div class="docs">

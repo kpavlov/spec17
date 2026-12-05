@@ -49,10 +49,8 @@
   .gs i { font-style: normal; width: 5ch; padding: 0 6px; text-align: right; }
   .c { padding: 0 12px; white-space: pre; }
   .wrap .c { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; flex: 1; }
-  .add { background: color-mix(in srgb, var(--ok) 14%, transparent); }
-  .add .gs { background: color-mix(in srgb, var(--ok) 14%, var(--diff-bg)); }
-  .del { background: color-mix(in srgb, var(--bad) 14%, transparent); }
-  .del .gs { background: color-mix(in srgb, var(--bad) 14%, var(--diff-bg)); }
+  .add, .add .gs { background: var(--diff-add); }
+  .del, .del .gs { background: var(--diff-del); }
   .hunk { color: var(--muted); background: color-mix(in srgb, var(--accent) 8%, transparent); }
   .hunk .gs { background: color-mix(in srgb, var(--accent) 8%, var(--diff-bg)); }
   .touch { color: var(--accent); font-size: var(--text-sm); }

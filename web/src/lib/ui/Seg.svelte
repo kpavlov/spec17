@@ -24,7 +24,7 @@
 <div class="seg" class:nowrap role={selected ? "group" : "radiogroup"} aria-label={label} title={hint} bind:this={bar}>
   <span class="name" aria-hidden="true">{label}{#if keycap}{" "}<kbd>{keycap}</kbd>{/if}</span>
   {#each options as o, i (o.key)}
-    <button type="button" role={selected ? undefined : "radio"} class:zero={o.count === 0 && !picked(o.key)} aria-pressed={selected ? picked(o.key) : undefined} aria-checked={selected ? undefined : picked(o.key)} tabindex={selected || stop(i) ? 0 : -1} title={o.title} onclick={(e) => onpick(o.key, additive(e))} onkeydown={arrow}>{#if selected}<span class="check" aria-hidden="true">✓</span>{/if}{#if o.icon}<i class="glyph" data-tone={o.tone}><Icon name={o.icon} /></i>{:else if o.tone}<i class="dot" data-tone={o.tone}></i>{/if}<span class="text" data-text={o.label}>{o.label}</span>{#if o.count !== undefined}{" "}<b>{o.count}</b>{/if}</button>
+    <button type="button" role={selected ? undefined : "radio"} class:on={picked(o.key)} class:zero={o.count === 0 && !picked(o.key)} aria-pressed={selected ? picked(o.key) : undefined} aria-checked={selected ? undefined : picked(o.key)} tabindex={selected || stop(i) ? 0 : -1} title={o.title} onclick={(e) => onpick(o.key, additive(e))} onkeydown={arrow}>{#if selected}<span class="check" aria-hidden="true">✓</span>{/if}{#if o.icon}<i class="glyph" data-tone={o.tone}><Icon name={o.icon} /></i>{:else if o.tone}<i class="dot" data-tone={o.tone}></i>{/if}<span class="text" data-text={o.label}>{o.label}</span>{#if o.count !== undefined}{" "}<b>{o.count}</b>{/if}</button>
   {/each}
 </div>
 
@@ -33,10 +33,9 @@
   .nowrap { flex-wrap: nowrap; }
   .name { color: var(--muted); font-size: var(--text-sm); margin-right: 8px; }
   button { min-height: 28px; padding: 2px var(--segment-padding-inline, 10px); font-size: var(--text-sm); white-space: nowrap; }
-  button:is([aria-checked=true], [aria-pressed=true]) { background: var(--accent); color: var(--card); font-weight: var(--weight-semibold); }
-  button:is([aria-checked=true], [aria-pressed=true]):hover:not(:disabled) { background: var(--btn-active-hover); color: var(--card); }
-  button:is([aria-checked=true], [aria-pressed=true]) .glyph { color: currentColor; }
-  button:is([aria-checked=true], [aria-pressed=true]) .dot { background: currentColor; }
+  /* the selected look is app.css `button.on`; only the marks inside follow it here */
+  button.on .glyph { color: currentColor; }
+  button.on .dot { background: currentColor; }
   /* the selected label is bold: an invisible bold copy keeps the button as wide as its bold self, so selecting does not move its neighbours */
   .text { display: inline-flex; flex-direction: column; align-items: center; }
   .text::after { content: attr(data-text); height: 0; overflow: hidden; visibility: hidden; font-weight: var(--weight-semibold); }

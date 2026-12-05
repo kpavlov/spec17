@@ -42,6 +42,8 @@
   dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 0; }
   dd { margin: 0; }
   .text { overflow-wrap: anywhere; line-height: 1.55; max-width: var(--measure); }
-  ins { text-decoration: none; background: color-mix(in srgb, var(--ok) 22%, transparent); }
-  del { background: color-mix(in srgb, var(--bad) 22%, transparent); }
+  ins { text-decoration: none; background: var(--diff-add); }
+  del { background: var(--diff-del); }
+  /* (WEB-80) forced colors drop the tint, so only there added words are underlined */
+  @media (forced-colors: active) { ins { text-decoration: underline; } }
 </style>

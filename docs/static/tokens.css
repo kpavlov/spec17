@@ -5,6 +5,8 @@
   --bg: light-dark(#fafaf8, #282c33);
   --card: light-dark(#ffffff, #2f343e);
   --diff-bg: light-dark(#f5f7fa, #242932);
+  --diff-add: light-dark(#b4f1c2, #1d4d34);
+  --diff-del: light-dark(#ffcdca, #612a33);
   --tooltip-bg: light-dark(#efede7, #3a404b);
   --raised: light-dark(#f0f0ec, #363c46);
   --fg: light-dark(#1f2328, #dce0e5);
@@ -62,7 +64,7 @@
   /* controls: buttons (fill, hover) and text inputs, so the dashboard and the docs match */
   --btn-bg: light-dark(#e2e6ee, #3e4755);
   --btn-bg-hover: color-mix(in srgb, var(--accent) 8%, var(--btn-bg));
-  --btn-active-hover: color-mix(in srgb, var(--accent) 65%, var(--fg));
+  --btn-active-hover: light-dark(color-mix(in srgb, var(--accent) 65%, var(--fg)), color-mix(in srgb, var(--accent) 80%, var(--card)));
   --btn-fg-hover: var(--accent-hover);
   --btn-pad: 5px 12px;
   --input-pad: 6px 10px;

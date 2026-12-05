@@ -151,3 +151,6 @@ main .screenshot.dark-only { display: none; }
 .screenshot-scroll img.zoomed { max-width: none; max-height: none; cursor: grab; }
 .screenshot-scroll.panning img { cursor: grabbing; }
 body:has(#screenshot-viewer[open]) { overflow: hidden; }
+
+/* (SITE-23) contrast themes drop fills: outline the buttons */
+@media (forced-colors: active) { header button, #consent button, .page-actions > button, .page-actions summary, .copy { border: 1px solid ButtonText; } }

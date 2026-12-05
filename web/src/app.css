@@ -40,6 +40,8 @@ button { font: inherit; color: var(--fg); background: var(--btn-bg); border: 0; 
 button:hover:not(:disabled) { background: var(--btn-bg-hover); color: var(--btn-fg-hover); }
 button.primary, button.on { background: var(--accent); color: var(--card); font-weight: var(--weight-semibold); }
 button.primary:hover:not(:disabled), button.on:hover:not(:disabled) { background: var(--btn-active-hover); color: var(--card); }
+/* (WEB-79) contrast themes drop fills: outline the buttons, mark the selected one */
+@media (forced-colors: active) { button { border: 1px solid ButtonText; } button:is(.primary, .on) { outline: 2px solid Highlight; } }
 input, select { font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line-strong); border-radius: var(--radius); padding: var(--input-pad); }
 input::placeholder { color: var(--muted); }
 input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible, summary:focus-visible, tr:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
