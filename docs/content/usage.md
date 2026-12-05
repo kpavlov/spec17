@@ -87,4 +87,4 @@ Where the text output names a requirement, it shows the start of its text, endin
 
 ## Build from source
 
-See [build prerequisites and installation](../quickstart/#build-from-source) or the [release instructions](https://github.com/kpavlov/spec17#releases) for packaging and publishing.
+See [build prerequisites and installation](../quickstart/#build-from-source) or the [release instructions](https://github.com/kpavlov/spec17/blob/main/CONTRIBUTING.md#releases) for packaging and publishing.
