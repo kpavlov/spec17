@@ -2,8 +2,6 @@
 // Requirement IDs (ABC-12) become <a data-id> so the viewer can open their trace.
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-const ID = /\b([A-Z]{2,5}-\d{1,4})\b/g; // the core's ID shape
-
 /** One line of markdown as HTML: code spans, bold, italic, strike, links and requirement-ID links. */
 export function inline(s: string): string {
   const codes: string[] = [];
@@ -12,8 +10,9 @@ export function inline(s: string): string {
     .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
     .replace(/~~(.+?)~~/g, "<s>$1</s>")
     .replace(/(^|[^*\w])\*([^*\s][^*]*?)\*(?!\w)/g, "$1<em>$2</em>")
-    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
-    .replace(ID, '<a class="id" href="/requirements/$1" data-id="$1">$1</a>');
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+  // IDs (the core's shape) outside tags and links: not inside an address, and no link inside a link
+  t = t.replace(/(<a\b[^>]*>.*?<\/a>|<[^>]+>)|\b([A-Z]{2,5}-\d{1,4})\b/g, (m, tag, id) => (tag ? m : `<a class="id" href="/requirements/${id}" data-id="${id}">${id}</a>`));
   // RFC 2119 level, swapped for a LevelPill by levelPills.ts; skips tags so hrefs stay intact
   t = t.replace(/(<[^>]+>)|\b(MUST|SHALL|SHOULD|MAY)\b/g, (m, tag, w) => (tag ? m : `<span class="rfc" data-level="${w}">${w}</span>`));
   return t.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${codes[+i]}</code>`);

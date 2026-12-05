@@ -539,6 +539,21 @@ mod tests {
     use serde_json::json;
     use tower::ServiceExt;
 
+    // (API-08, API-13) staging or committing must be seen when the project is a subfolder of the git work tree
+    #[doc = "[API-08, API-13]"]
+    #[test]
+    fn the_stamp_sees_git_state_from_a_subfolder() {
+        let top = std::env::temp_dir().join(format!("spec17-stamp-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&top);
+        std::fs::create_dir_all(top.join("sub/specs")).unwrap();
+        std::fs::write(top.join("sub/specs/a.md"), "- **STA-01** MUST — one.\n").unwrap();
+        let git = |a: &[&str]| assert!(std::process::Command::new("git").args(a).current_dir(&top).output().unwrap().status.success(), "{a:?}");
+        git(&["init", "-q"]);
+        let before = ops::stamp(Some(&top.join("sub")));
+        git(&["add", "."]);
+        assert_ne!(ops::stamp(Some(&top.join("sub"))), before);
+    }
+
     fn repo() -> PathBuf {
         let d = std::env::temp_dir().join(format!("spec17-srv-{}", std::process::id()));
         std::fs::create_dir_all(d.join("specs")).unwrap();

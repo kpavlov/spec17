@@ -948,7 +948,8 @@ impl Project {
     }
 
     pub(crate) fn git(&self, args: &[&str]) -> Result<String, String> {
-        let r = Command::new("git").args(args).current_dir(&self.root).output().map_err(|e| format!("git: {e}"))?;
+        // non-ASCII names come back as they are, not as quoted octal escapes
+        let r = Command::new("git").args(["-c", "core.quotepath=false"]).args(args).current_dir(&self.root).output().map_err(|e| format!("git: {e}"))?;
         if !r.status.success() {
             // the first line only: outside a work tree git follows its warning with a page of usage text
             return Err(format!("spec17: git {} failed: {}", args.join(" "), String::from_utf8_lossy(&r.stderr).lines().next().unwrap_or("").trim()));
