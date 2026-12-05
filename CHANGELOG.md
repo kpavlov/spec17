@@ -1,11 +1,27 @@
 # Changelog
 
-## Unreleased
+## 0.9.0
 
 ### Added
 
-- Coloured CLI output on terminals that support it; piped output, `NO_COLOR` and `--json` stay plain.
+- Coloured CLI output, startup lines and errors on terminals that support it; piped output, `NO_COLOR` and `--json` stay plain.
 - `spec17 diff` without a path shows the diff of every changed spec file.
+- Show the start of each requirement's text next to its ID in the text output of `report`, `trace` (cited IDs), `diff` and `overlap`, in the CLI and MCP.
+- Dashboard and docs support forced colors (contrast themes): outlined buttons, a marked selection and current page, and underlined added words in the requirement wording diff.
+
+### Changed
+
+- `report` lists unimplemented, untested and later-but-built requirements one per line, with location and text, instead of ID ranges per spec file; the example limit now counts requirements.
+- `trace` lists cited IDs one per line, and `diff` adds one line per requirement under a hunk.
+- Mark every cut text in these outputs with `…`.
+- Dashboard: borderless buttons, a filled style for every selected segment and toggle, a `Diff ▾` button for each file on Changes in place of `±` and “Hide diff”, a bar beside the current page, stronger diff colours, and a blue tone for renamed files.
+- Bundle Svelte 5.60.2 and Vite 8.4.1 in the dashboard.
+- Docs site: rewritten home page, reorganised guides, and canonical, Open Graph and structured-data tags.
+
+### Fixed
+
+- A spec issue for a heading with no ID no longer prints its first word as the ID in `status --issues`.
+- The hover state of a selected button is visible in the dark theme.
 
 ## 0.8.0
 
