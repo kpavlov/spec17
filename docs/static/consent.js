@@ -1,4 +1,4 @@
-// (NFR-19, NFR-20) Consent for analytics. Nothing is requested from Google until the visitor accepts.
+// (SITE-19, SITE-20) Consent for analytics. Nothing is requested from Google until the visitor accepts.
 { // a block, so these names do not collide with the other scripts
   const key = 'spec17.consent', maxAge = 365 * 24 * 60 * 60 * 1000;
   const id = document.currentScript.dataset.gtm;

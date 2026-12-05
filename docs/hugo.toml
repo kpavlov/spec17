@@ -3,7 +3,7 @@ title = "spec17"
 disableKinds = ["section", "taxonomy", "term", "rss"]
 
 [params]
-  gtm = "GTM-MTTQ6B2P" # (NFR-19) Google Tag Manager container; loaded only after consent
+  gtm = "GTM-MTTQ6B2P" # (SITE-19) Google Tag Manager container; loaded only after consent
 
 [services.googleAnalytics]
   id = "G-GQXY8SX524" # Hugo's embedded snippet; held back until consent (layouts/all.html, static/consent.js)

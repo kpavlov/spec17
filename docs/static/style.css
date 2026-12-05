@@ -71,7 +71,7 @@ footer .contact { color: var(--accent); font-weight: var(--weight-semibold); }
 footer a:hover { color: var(--accent-2); }
 #cookie-settings { padding: 0; font: inherit; color: inherit; text-decoration: underline; background: none; border: 0; cursor: pointer; }
 #cookie-settings:hover { color: var(--accent-2); }
-/* (NFR-20) consent banner: not modal; both choices share one style */
+/* (SITE-20) consent banner: not modal; both choices share one style */
 #consent { position: fixed; z-index: 10; left: .75rem; right: .75rem; bottom: .75rem; max-width: 42rem; margin: 0 auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .25rem 1rem; padding: .6rem .9rem; font-size: var(--text-sm); background: var(--card); border: 1px solid var(--line-strong); border-radius: var(--radius); box-shadow: var(--shadow); }
 #consent[hidden] { display: none; }
 #consent p { flex: 1 1 16rem; margin: 0; }

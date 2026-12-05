@@ -6,8 +6,21 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{{ if .IsHome }}{{ site.Title }}: spec-driven-development evidence{{ else }}{{ .Title }} · {{ site.Title }}{{ end }}</title>
-  <meta name="description" content="{{ .Description | default site.Params.description }}">
+  {{- $title := printf "%s · %s" .Title site.Title }}
+  <title>{{ $title }}</title>
+  {{- $desc := .Description | default site.Home.Description }}
+  <meta name="description" content="{{ $desc }}">
+  {{/* (SITE-22) */}}
+  <link rel="canonical" href="{{ .Permalink }}">
+  <meta property="og:site_name" content="{{ site.Title }}">
+  <meta property="og:title" content="{{ $title }}">
+  <meta property="og:description" content="{{ $desc }}">
+  <meta property="og:url" content="{{ .Permalink }}">
+  <meta property="og:type" content="website">
+  {{- if .IsHome }}
+  {{- $repo := "https://github.com/kpavlov/spec17" }}
+  <script type="application/ld+json">{{ dict "@context" "https://schema.org" "@type" "SoftwareApplication" "name" site.Title "applicationCategory" "DeveloperApplication" "operatingSystem" "macOS, Linux, Windows" "url" .Permalink "sameAs" $repo "description" $desc }}</script>
+  {{- end }}
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3E%3Crect width=%2716%27 height=%2716%27 rx=%273%27 fill=%27%23a100ff%27/%3E%3Cpath d=%27M4 8.5l2.5 2.5L12 5%27 stroke=%27white%27 stroke-width=%271.8%27 fill=%27none%27/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="{{ "tokens.css" | relURL }}">
   <link rel="stylesheet" href="{{ "style.css" | relURL }}">
@@ -19,14 +32,14 @@
   <script src="{{ "screenshots.js" | relURL }}" defer></script>
   {{- $analytics := or site.Params.gtm site.Config.Services.GoogleAnalytics.ID }}
   {{- if $analytics }}
-  {{/* (NFR-19) a template is inert: consent.js runs these scripts after Accept */}}
+  {{/* (SITE-19) a template is inert: consent.js runs these scripts after Accept */}}
   <template id="analytics">{{ partial "google_analytics.html" . }}</template>
   <script src="{{ "consent.js" | relURL }}" data-gtm="{{ site.Params.gtm }}" defer></script>
   {{- end }}
 </head>
 <body>
   {{- if $analytics }}
-  {{/* (NFR-20) first in the page, so the keyboard reaches it first */}}
+  {{/* (SITE-20) first in the page, so the keyboard reaches it first */}}
   <section id="consent" aria-label="Cookie consent" hidden>
     <p>May IT Staff OÜ use Google Analytics cookies to measure visits? Data goes to Google and may be processed outside the EU. You can withdraw under Cookie settings in the footer. <a href="{{ (site.GetPage "/cookies").RelPermalink }}">Cookie policy</a> · <a href="{{ (site.GetPage "/privacy").RelPermalink }}">Privacy policy</a></p>
     <div><button type="button" data-consent="denied">Reject</button><button type="button" data-consent="granted">Accept</button></div>
@@ -53,7 +66,9 @@
       </ul>
     </nav>
     <main>
-      {{ if not .IsHome }}
+      {{ if .IsHome }}
+      <h1>{{ .Title }}</h1>
+      {{ else }}
       <div class="page-head">
         <h1>{{ .Title }}</h1>
         {{- with .OutputFormats.Get "markdown" }}
@@ -79,7 +94,7 @@
       </div>
       {{ end }}
     </main>
-    {{/* (NFR-17) */}}
+    {{/* (SITE-17) */}}
     <footer>
       <div>Tags and citations show where requirements are referenced. spec17 does not run tests.</div>
       <div>Copyright &copy; 2026 Konstantin Pavlov, <a href="https://itstaff.ee/">IT Staff OÜ</a>. All rights reserved.</div>

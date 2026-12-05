@@ -1,13 +1,49 @@
 ---
-title: Agents
+title: MCP setup for coding assistants
+linkTitle: Agents
 weight: 30
+description: Connect an AI coding assistant to spec17 over MCP and install the bundled skill.
 ---
 
-Connect an AI coding assistant to spec17 using the Model Context Protocol (MCP). The bundled skill shows the assistant how to use spec17 and how to distinguish links in the project from test results.
+Connect your coding assistant over MCP to search requirements, tests, and source references. The bundled skill guides the assistant through spec-first changes and shows how to interpret the evidence.
+
+## stdio or HTTP
+
+- **stdio.** The client starts spec17 for the project. Use this on shared computers.
+- **HTTP.** You start spec17 and leave it running while the client connects. Use this to share a running server with your browser dashboard.
+
+> [!WARNING]
+> **Use stdio on shared computers.** The HTTP server accepts local connections without a login. Other local users and processes can read project data and modify files through MCP using the permissions of the account that started spec17.
+
+## Connect a client
+
+### stdio
+
+Configure your client to launch spec17 without a listening port.
+
+```json
+{"mcpServers": {"spec17-stdio": {"type": "stdio", "command": "spec17", "args": ["--stdio-mcp", "--no-http-mcp", "--no-ui"]}}}
+```
+
+If the client starts outside the project, add `"--root", "/path/to/repo"` to `args`. If it can't find spec17 on its `PATH`, use the absolute path to the executable.
+
+### HTTP
+
+From the project root, run `spec17 install` if your client reads `.mcp.json`, then run `spec17` and leave it running. For manual setup, use the running server's MCP URL.
+
+```json
+{"mcpServers": {"spec17": {"type": "http", "url": "http://127.0.0.1:7411/mcp"}}}
+```
+
+Each server opens one project. To serve several projects, start a server on a different port for each and use the same port for `install`, `serve`, and the client entry.
+
+### Try a request
+
+Ask your assistant “Which requirements in this project have no linked tests?”
 
 ## Install the skill and an MCP entry
 
-If your client reads `.mcp.json`, run `spec17 install` from the project root. It installs the skill in `.agents/skills/spec17/`, with a `.gitignore` that keeps this copy out of Git, and adds an HTTP entry to `.mcp.json`. It preserves other server entries and leaves files with invalid JSON untouched.
+`spec17 install` places the skill in `.agents/skills/spec17/` with a `.gitignore` and adds an HTTP entry to `.mcp.json`. It preserves other MCP entries and leaves invalid JSON files untouched. Use the dashboard's **Settings** to manage the skill and either transport separately in the project or your home directory.
 
 | Command | Effect |
 | --- | --- |
@@ -15,39 +51,6 @@ If your client reads `.mcp.json`, run `spec17 install` from the project root. It
 | `spec17 install --codegraph` | Add only the CodeGraph server entry to the project. |
 | `spec17 uninstall` | Remove the project skill and HTTP entry. |
 | `spec17 uninstall --global` | Remove the global skill. To remove the global HTTP entry, run `spec17 uninstall --global --only mcp`. |
-
-Use **Settings** in the dashboard to manage the skill and HTTP or stdio entries separately for the project or your home directory.
-
-## stdio or HTTP
-
-- **stdio.** The client starts a spec17 process for the project. The example below disables both the browser dashboard and the HTTP endpoint.
-- **HTTP.** Run `spec17` and leave it running while the client is connected. The default MCP endpoint is `http://127.0.0.1:7411/mcp`.
-
-> [!WARNING]
-> **Use stdio on shared computers.** The HTTP server accepts local connections without a login. Other local users and processes can read project data and modify files through MCP using the permissions of the account that started spec17.
-
-Each HTTP server serves one project. Check the dashboard header to see which project it opened. To serve multiple projects, start a server on a different port for each project. Use the same port for `install` and `serve`.
-
-```sh
-spec17 --root ~/code/app-a install --port 7411
-spec17 --root ~/code/app-a serve --port 7411
-```
-
-## Connect a client
-
-For HTTP, configure your client to use the port of the running spec17 server.
-
-```json
-{"mcpServers": {"spec17": {"type": "http", "url": "http://127.0.0.1:7411/mcp"}}}
-```
-
-For stdio, configure your client to launch spec17 without a listening port.
-
-```json
-{"mcpServers": {"spec17-stdio": {"type": "stdio", "command": "spec17", "args": ["--stdio-mcp", "--no-http-mcp", "--no-ui"]}}}
-```
-
-If the client starts spec17 outside the project, add `"--root", "/path/to/repo"` to `args`. If it can't find `spec17` on its `PATH`, set `command` to the absolute path of the executable.
 
 ## Open the dashboard in an MCP client
 

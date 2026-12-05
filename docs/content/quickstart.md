@@ -1,5 +1,6 @@
 ---
-title: Quickstart
+title: Install spec17 and scan a project
+linkTitle: Quickstart
 weight: 5
 description: Install spec17 and see which requirements in a project have tagged tests or links to code.
 ---
@@ -44,11 +45,11 @@ On a shared computer, use `spec17 report` or configure an assistant with [stdio]
 
 ![Requirements view showing the tagged test and code citation for API-02](../img/requirements.png)
 
-## 4. Connect an AI coding assistant
+## 4. Review a requirement change
 
-If your assistant supports MCP and reads `.mcp.json`, run `spec17 install` from the project root. Keep `spec17` running and start or restart the assistant in the same project.
+In a Git repository, make a small edit to a Markdown requirement. Open **Changes** in the dashboard and switch the requirements list to **Diff** to compare the wording. Select a requirement to see its test and code references.
 
-Ask “Which requirements have no tagged test?” For manual configuration or stdio, see [MCP setup](../agents/).
+For a branch comparison or the CLI equivalent, see [Review requirement changes](../usage/#review-requirement-changes).
 
 ## Try an example
 
@@ -78,14 +79,68 @@ spec17 report
 }
 ```
 
-The report shows one of two requirements with a tagged test. Trace `GRT-01` to see the test and code citation, then list requirements that still need a tagged test.
+The report counts **one of two requirements** as tested (50%) and lists `GRT-02` under **unimplemented** because it has neither a test tag nor a code citation.
+
+Trace `GRT-01` to see the test and code citation, then list requirements that still need a tagged test.
 
 ```sh
 spec17 trace GRT-01
 spec17 status --missing
 ```
 
-The second command lists `GRT-02`, which has neither a tagged test nor a code citation.
+<details>
+<summary>Example output</summary>
+
+<pre><code>$ spec17 report
+<span style="font-weight:bold">SDD STATUS</span>
+specs: 1 files, 2 requirements | due 2: tested 1 (50%), src-only 0, none 1 | manual 0 | later 0 | retired 0
+problems: unimplemented 1 | untested 0 | unproven done 0 | later but built 0 | invalid tests 0 | spec issues 0 | dangling citations 0 | specs to compare 0 | total 1
+<span style="font-weight:bold"></span><span style="color:var(--warn)">note: no CodeGraph index, so test-to-code links and uncovered code are not checked</span>
+
+<span style="font-weight:bold">[unimplemented: due, no test and no code]</span> <span style="font-weight:bold"></span><span style="color:var(--warn)">1</span>
+  specs/greeter: GRT-02
+<span style="color:var(--muted)">  -&gt; spec17 status --missing</span>
+
+<span style="font-weight:bold">[untested: due, cited in code but no test]</span> <span style="color:var(--ok)">none</span>
+
+<span style="font-weight:bold">[check-marked done without proof]</span> <span style="color:var(--ok)">none</span>
+
+<span style="font-weight:bold">[marked later but already has tests or code]</span> <span style="color:var(--ok)">none</span>
+
+<span style="font-weight:bold">[invalid tests]</span> <span style="color:var(--ok)">none</span>
+
+<span style="font-weight:bold">[comment-tagged]</span> <span style="font-weight:bold"></span><span style="color:var(--bad)">none</span><span style="color:var(--info)"></span>
+
+<span style="font-weight:bold">[specs to compare: code covered by 2+ requirements that do not cite each other]</span> <span style="color:var(--ok)">none</span>
+
+<span style="font-weight:bold">[spec issues]</span> <span style="color:var(--ok)">none</span>
+
+<span style="font-weight:bold">[dangling citations (ID in no spec)]</span> <span style="color:var(--ok)">none</span>
+
+<span style="font-weight:bold">[code with no requirement]</span> <span style="font-weight:bold"></span><span style="color:var(--warn)">not checked (no CodeGraph index)</span>
+<span style="color:var(--muted)">  -&gt; spec17 status --uncovered [PATH]; triage per SKILL.md before writing requirements</span>
+
+$ spec17 trace GRT-01
+GRT-01 MUST specs/greeter.md:3
+  greet a person by name.
+tests:
+  tests/test_greeter.py:4  """[GRT-01] greets by name"""
+source cites (file:line  declaration):
+  src/greeter.py:2  greet  # (GRT-01) greet by name
+related code (types the tests name; * = also cites the ID):
+  none found
+<span style="color:var(--muted)">next: codegraph explore "greet"</span>
+
+$ spec17 status --missing
+<span style="font-weight:bold">GRT-02</span> <span style="font-weight:bold"></span><span style="color:var(--bad)">none</span>     <span style="color:var(--info)">specs/greeter.md:4</span>  greet the world when no name is given.
+<span style="font-weight:bold">TOTAL 1/2 tested (50%) | src-only 0 | none 1 | manual 0 | later 0 (0 with tests/code)</span>
+</code></pre>
+
+</details>
+
+## Connect an AI coding assistant {#4-connect-an-ai-coding-assistant}
+
+To ask your assistant which requirements have no linked tests, [connect it over MCP](../agents/).
 
 ## Other installation options
 

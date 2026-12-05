@@ -154,7 +154,7 @@ report:
 screenshots: ## retake docs/static/img from a deliberately broken tree (restored after); needs Chrome
 	node scripts/screenshots.mjs
 
-# (NFR-15) The same build as .github/workflows/pages.yml; --baseURL is only for the published subpath.
+# (SITE-15) The same build as .github/workflows/pages.yml.
 docs:
 	hugo --source docs --gc --minify --panicOnWarning
 

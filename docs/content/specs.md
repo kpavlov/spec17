@@ -1,9 +1,67 @@
 ---
-title: Specs and tests
+title: Markdown requirements and test tags
+linkTitle: Specs and tests
 weight: 20
+description: Write requirement IDs in Markdown and use them in test tags and source comments.
 ---
 
-Use the same ID in a Markdown requirement, its test tags, and its source comments. spec17 uses the ID to link them in the report and dashboard.
+## Link a requirement to a test and code
+
+Write a requirement with an ID in Markdown.
+
+```md
+- **GRT-01** MUST greet a person by name.
+```
+
+Put the same ID in square brackets in the test. This is the test tag.
+
+```python
+def test_greets_by_name():
+    """[GRT-01] greets by name"""
+    assert greet("Ada") == "Hello, Ada!"
+```
+
+In the source code, cite the ID in a comment such as `# (GRT-01)`. Run `spec17 trace GRT-01` to see the requirement, test tag, and source citation together. For a complete project, [try the runnable example](../quickstart/#try-an-example).
+
+## Tests and citations
+
+- **Test tag.** Put `[ABC-12]` or `[ABC-12, ABC-14]` in the test title, name, or documentation attribute. For example, use Swift's `@Test("[ABC-12] opens the file")`, Rust's `#[doc = "[ABC-12]"]` above `#[test]`, or a Python docstring. A tag in a comment attached to or inside a detected test also links the test to the requirement. spec17 looks in test folders and files named like tests, such as `test_*.py`, `*_test.go`, and `*.test.ts`.
+- **Source citation.** Put the ID on the same line as the language's comment marker, as in `// (ABC-12)` or Svelte's `<!-- (ABC-12) -->`. Parentheses are optional.
+
+### Problems in the report
+
+| Result | What spec17 found |
+| --- | --- |
+| `unknown` | A test tag refers to an ID with no definition. |
+| `retired` | A test tag refers to a retired ID. |
+| `comment-only` | All tags for the ID are in comments outside detected tests. |
+| `disabled` | All detected references for the ID are on disabled tests. |
+| `no-assert` | spec17 found no direct assertion in the tagged tests. Check whether a helper makes the assertion. |
+| `comment-tagged` | A comment with the ID is attached to a detected test. The report lists these separately for review. |
+
+A dangling citation is a test tag or source citation for an undefined ID with an active or configured retired prefix. Check it for a typo or a reference to a retired requirement.
+
+## States
+
+| State | Meaning |
+| --- | --- |
+| `tested` | spec17 found a test tag for the ID. Tags in standalone comments or disabled tests can count toward this state. See [Problems in the report](#problems-in-the-report). |
+| `src-only` | Source code cites the ID and no test carries it. |
+| `none` | No test tag or source citation was found. |
+| `manual` | The requirement is marked for manual verification. |
+| `later` | The requirement is deferred. |
+| `ref` | The item is a reference document and is never due. |
+
+For a requirement marked done, the report adds a verdict based on tagged tests and CodeGraph links.
+
+| Verdict | Meaning |
+| --- | --- |
+| `NO-TEST` | No tagged test was found. |
+| `NO-LINK` | The index shows no link from its tests to application code. |
+| `ok` | The index shows a link from its tests to application code. |
+| `unchecked` | No usable CodeGraph index is available. |
+
+These results describe the evidence found in the project. spec17 does not run tests or verify that a requirement is met.
 
 ## Requirement IDs
 
@@ -13,22 +71,13 @@ spec17 excludes common tokens that resemble IDs, such as `UTF-8`, `ISO-8601`, an
 
 Use `MUST`, `SHOULD`, `MAY`, or `SHALL` as the requirement level. Headings and paragraphs also accept lowercase `shall`.
 
-## Priority and effort
-
-- **Priority** accepts a `P` followed by digits, as in `[P1]`, `(P2)`, or `(Priority: P1)`.
-- **Effort** accepts an uppercase T-shirt size such as `[M]` or `(XL)`, or a labeled estimate such as `[effort: 3 points]`, `(size: M)`, or `[estimate: 2 days]`.
-
-Put whitespace before each hint and place hints before any ending mark such as `(manual)`. Hints inside inline code are ignored. spec17 keeps hints in the requirement text and also reports them as separate fields. With the default patterns, labeled hints take precedence over unlabeled hints.
-
-To use a different format, set `priority` or `effort` in `spec17.json` to an ordered list of regular expressions. Each expression must capture the value in group 1. spec17 uses the first matching pattern and its first match in the text.
-
 ## Requirement styles
 
 You can mix these formats in the same project. spec17 detects spec folders automatically.
 
 ### Bullets
 
-Start a bullet or numbered item with the ID and put the level on the same line. The ID can be bold, in backticks, or plain, with an optional colon. A blank line ends the requirement.
+Start a bullet or numbered item with the ID and put the level on the same line. The ID can be bold, in backticks, or plain, with an optional colon. The requirement ends at a blank line or the next bullet, heading, or table row.
 
 ```md
 - **STY-01** MUST — classic bold bullet.
@@ -50,17 +99,17 @@ Put the ID in the first cell and the level anywhere in the row.
 
 ### GitHub Spec Kit
 
-Use the standard bullet format for functional and nonfunctional requirements. spec17 retains `[NEEDS CLARIFICATION: …]` in the requirement text.
+spec17 reads functional and nonfunctional requirements from Spec Kit’s Markdown bullets. Spec Kit uses `[NEEDS CLARIFICATION: …]` for an open question in the spec. When present, spec17 displays the marker as part of the requirement text. See the [Spec Kit template](https://github.com/github/spec-kit/blob/main/templates/spec-template.md).
 
 ```md
 - **FR-001**: System MUST allow users to sign in.
-- **FR-002**: System MUST [NEEDS CLARIFICATION: auth method not specified].
+- **FR-002**: System MUST authenticate users via [NEEDS CLARIFICATION: Which sign-in methods are required?].
 - **NFR-001**: Pages SHOULD load within 2 seconds.
 ```
 
 ### Headings
 
-Start a heading with the ID. The requirement can use a level anywhere in the block and ends at the next heading. Lines such as `**Covers:**` can reference other requirements without defining them.
+Start a heading with the ID. The requirement can use a level anywhere in the block and ends at the next heading or the start of another requirement. Lines such as `**Covers:**` can reference other requirements without defining them.
 
 ```md
 ### HDG-1: Input directory from a property
@@ -86,7 +135,7 @@ SHALL read all `*.csv` files
 
 ### OpenSpec
 
-Requirements are `### Requirement: ID name` headings, usually in `openspec/specs/*/spec.md`, with scenarios under them.
+spec17 reads `### Requirement: ID name` headings in OpenSpec files, usually under `openspec/specs/*/spec.md`. A `#### Scenario` heading ends the requirement text that spec17 captures.
 
 ```md
 ### Requirement: UIX-01 Serve the page
@@ -131,51 +180,20 @@ A link such as `[ADR-0003](decisions/0003-x.md)` identifies a reference document
 | `See STY-01 for details.` | The line refers to an ID without opening a requirement. |
 | `- **STY-01** is referenced here without a level.` | The bullet lacks a level. If the ID has no definition elsewhere, spec17 reports a spec issue. |
 
+## Priority and effort
+
+- **Priority** accepts a `P` followed by digits, as in `[P1]`, `(P2)`, or `(Priority: P1)`.
+- **Effort** accepts an uppercase T-shirt size such as `[M]` or `(XL)`, or a labeled estimate such as `[effort: 3 points]`, `(size: M)`, or `[estimate: 2 days]`.
+
+Put whitespace before each hint and place hints before any ending mark such as `(manual)`. Hints inside inline code are ignored. spec17 keeps hints in the requirement text and also reports them as separate fields. With the default patterns, labeled hints take precedence over unlabeled hints.
+
+To use a different format, set `priority` or `effort` in `spec17.json` to an ordered list of regular expressions. Each expression must capture the value in group 1. spec17 uses the first matching pattern and its first match in the text.
+
 ## Marks
 
 - End a bullet with `(manual)` to mark it for manual verification, or `(later)` or `(deferred)` to defer it.
 - Strike through a bullet, as in `- ~~**ABC-12** MUST …~~`, to retire the ID.
 - Add a check mark (`✅`, `✔`, `☑`, or `✳`) to mark a requirement done. spec17 reports what evidence it found for that mark. See [States](#states).
-
-## Tests and citations
-
-- **Test tag.** Put `[ABC-12]` or `[ABC-12, ABC-14]` in the test title, name, or documentation attribute. For example, use Swift's `@Test("[ABC-12] opens the file")`, Rust's `#[doc = "[ABC-12]"]` above `#[test]`, or a Python docstring. spec17 looks in test folders and files named like tests, such as `test_*.py`, `*_test.go`, and `*.test.ts`.
-- **Source citation.** Put the ID on the same line as the language's comment marker, as in `// (ABC-12)` or Svelte's `<!-- (ABC-12) -->`. Parentheses are optional.
-
-### Problems in the report
-
-| Result | What spec17 found |
-| --- | --- |
-| `unknown` | A test tag refers to an ID with no definition. |
-| `retired` | A test tag refers to a retired ID. |
-| `comment-only` | All tags for the ID are in comments outside detected tests. |
-| `disabled` | All detected references for the ID are on disabled tests. |
-| `no-assert` | spec17 found no direct assertion in the tagged tests. Check whether a helper makes the assertion. |
-| `comment-tagged` | A comment with the ID is attached to a detected test. The report lists these separately for review. |
-
-A dangling citation is a test tag or source citation for an undefined ID with an active or configured retired prefix. Check it for a typo or a reference to a retired requirement.
-
-## States
-
-| State | Meaning |
-| --- | --- |
-| `tested` | A test carries the ID. |
-| `src-only` | Source code cites the ID and no test carries it. |
-| `none` | No test tag or source citation was found. |
-| `manual` | The requirement is marked for manual verification. |
-| `later` | The requirement is deferred. |
-| `ref` | The item is a reference document and is never due. |
-
-For a requirement marked done, the report adds a verdict based on tagged tests and CodeGraph links.
-
-| Verdict | Meaning |
-| --- | --- |
-| `NO-TEST` | No tagged test was found. |
-| `NO-LINK` | The index shows no link from its tests to application code. |
-| `ok` | The index shows a link from its tests to application code. |
-| `unchecked` | No usable CodeGraph index is available. |
-
-These results describe the evidence found in the project. spec17 does not run tests or verify that a requirement is met.
 
 ## Configuration
 

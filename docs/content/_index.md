@@ -1,31 +1,20 @@
 ---
-title: spec17
-description: Find tagged tests and code references for project requirements.
+title: Requirements traceability for spec-driven development
+description: Review Markdown requirement changes in Git, trace them to tests and code, and find requirements with no linked tests.
 ---
 
-## The problem
+Your coding agent says the feature is ready. What changed in the spec, and which tests should you review? **spec17** helps spec-driven teams review Markdown requirement changes in Git, follow links to tests and code, and find requirements with no linked tests.
 
-Requirements, tests and code change separately. A requirement can lack a test, a comment can cite an ID that no longer exists, and it is hard to tell which requirements a Git change touches.
+[Review requirement changes](usage/#review-requirement-changes) · [Run your first scan](quickstart/)
 
-## How it works
+![spec17 scans project files and an optional CodeGraph index. The CLI, dashboard and MCP clients use the same scanner.](img/overview.svg)
 
-![The CLI, dashboard, and MCP server share a scan of the project files and optional CodeGraph index](img/overview.svg)
+The scan runs locally without an LLM. To link a test to a requirement, add its ID to the test, such as `[API-02]` in the test name. spec17 calls this a test tag. Test results still come from your test runner. An optional [CodeGraph index](usage/#codegraph) adds links from tests to the code they call.
 
-spec17 links requirements in Markdown to test tags and source comments, and shows what it finds without running the tests. Use it from the CLI, the dashboard, or an assistant connected through MCP. An optional [CodeGraph index](usage/#codegraph) adds links from tests to the code they call.
+## Documentation
 
-## Get started
+- [Browse the CLI and dashboard reference](usage/)
+- [Write Markdown requirements and link tests](specs/)
+- [Connect a coding assistant over MCP](agents/)
 
-Install with [Homebrew](https://brew.sh/) on an Apple Silicon Mac or on Linux (arm64 or x86_64).
-
-```sh
-brew tap kpavlov/spec17 https://github.com/kpavlov/spec17
-brew install kpavlov/spec17/spec17
-```
-
-Scan your first project, try the sample, or build from source in the [quickstart](quickstart/).
-
-![spec17 dashboard showing tagged test coverage and problems found during the scan](img/dashboard.png)
-
-- [CLI and dashboard reference](usage/)
-- [Requirement formats and test tags](specs/)
-- [MCP setup for coding assistants](agents/)
+![spec17 Changes view showing recent commits and the requirements they may affect](img/changes.png)

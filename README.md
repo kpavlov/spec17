@@ -1,19 +1,22 @@
 # spec17
 
-[spec17.dev](https://spec17.dev)
+**Requirements traceability for spec-driven development.** spec17 connects Markdown requirements to tagged tests, source code, and Git changes. Review what changed in the intended behavior, follow the evidence, and find gaps before you merge.
+
+![spec17 scans project files and an optional CodeGraph index. The CLI, dashboard, and MCP clients use the same scanner.](docs/static/img/overview.svg)
+
+[Quickstart](https://spec17.dev/quickstart/) · [Review changes in your repo](https://spec17.dev/usage/#review-requirement-changes) · [Try a sample project](https://spec17.dev/quickstart/#try-an-example)
 
 [![build](https://github.com/kpavlov/spec17/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/kpavlov/spec17/actions/workflows/build.yml)
 
-spec17 links requirements in Markdown to tagged tests and source comments. It helps you find missing test tags, spot stale references, and see which requirements a Git change touches. The scanner produces the same results for the same inputs and runs without an LLM.
+## What spec17 does
 
-> **Evidence, not truth.** A citation or tag shows where a requirement is referenced. spec17 does not run tests or verify that a requirement is met.
-
-Use spec17 from the CLI, the web dashboard, or an assistant connected through MCP over HTTP or stdio. Compatible MCP clients can open the dashboard as an MCP App. An optional CodeGraph index adds test-to-code links and helps find overlap and uncovered declarations.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/static/img/dashboard-dark.png">
-  <img alt="spec17 dashboard showing tagged test coverage and the problems found in a project" src="docs/static/img/dashboard-light.png">
-</picture>
+- **Review requirement changes in Git.** Compare your working tree, staged changes, or a commit with its baseline. See added, edited, and removed requirements, compare wording and metadata, and find requirements affected by changed tests or code. Inspect file diffs and commit history, and mark requirements reviewed in your browser.
+- **Trace requirements and tests.** Follow a requirement ID from its Markdown definition to tagged test cases, source citations, and reference docs. Browse requirements, specs, tests, and modules even when you start with an existing repository.
+- **Find gaps in traceability.** Report requirements without tagged tests, unknown or retired IDs, dangling citations, and tags that need a closer look, such as those on disabled tests. Tags and citations record links. Test results come from your test runner.
+- **Explore dependencies and code.** Graph references between requirements and spot cycles. With an optional [CodeGraph index](https://spec17.dev/usage/#codegraph), follow tests to the code they call, browse module dependencies, and find declarations shared by multiple requirements or with no detected requirement evidence.
+- **Navigate the evidence.** Search and filter requirements by state, level, priority, effort, change type, or review state. Save dashboard views, share links to requirements, and jump to the relevant line in the file preview or your editor.
+- **Scan the repo you already have.** Detect spec locations and language profiles automatically. Read supported Markdown formats, including GitHub Spec Kit and OpenSpec. Use [`spec17.json` and ignore rules](https://spec17.dev/specs/#configuration) to customize where and how spec17 scans.
+- **Use the same local scanner from the CLI, dashboard, or a coding agent.** Get text or JSON from the CLI. Agents can search requirements, tests, and modules through [MCP over HTTP or stdio](https://spec17.dev/agents/), use the bundled spec-first skill, and open the dashboard in compatible MCP Apps clients. Run `spec17 doctor` to check setup. The scanner produces deterministic results and runs without an LLM.
 
 ## Quickstart
 
@@ -25,17 +28,13 @@ brew install kpavlov/spec17/spec17
 spec17 --version
 ```
 
-For a prebuilt development version on Apple Silicon, install `kpavlov/spec17/spec17-dev`. Both formulas install `spec17`, so uninstall one before switching to the other.
-
-From the project you want to scan, run `spec17 report` for a terminal summary or `spec17` to open the dashboard.
+From your project root, run `spec17` and open **Changes** to review requirement changes. Use `spec17 report` for a terminal summary of your requirements and their references.
 
 ```sh
-cd /path/to/your/repo
-spec17 report
 spec17
 ```
 
-To connect a client that reads `.mcp.json`, run `spec17 install` from the project root and keep `spec17` running. For stdio and manual configuration, see [MCP setup](https://spec17.dev/agents/).
+See the [Quickstart](https://spec17.dev/quickstart/) for the full walkthrough, including the [sample project](https://spec17.dev/quickstart/#try-an-example) and [development builds](https://spec17.dev/quickstart/#other-installation-options).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/static/img/changes-dark.png">

@@ -1,7 +1,62 @@
 ---
-title: Usage
+title: CLI and dashboard reference
+linkTitle: Usage
 weight: 10
+description: Run spec17 commands to see requirements, tagged tests, code references and Git changes.
 ---
+
+## Review requirement changes
+
+When a requirement changes, see what else to review. spec17 compares the working tree with `HEAD`, another Git ref or a single commit, and lists:
+
+- requirements whose spec text was added, edited or removed, with the earlier and current versions where they exist
+- requirements whose tagged tests or citing code changed
+- the changed files, with the requirements they may affect
+
+```sh
+spec17 changes --ref main             # changed files and requirements, relative to main
+spec17 status --changed-kind spec     # requirements whose own text changed since HEAD
+spec17 diff                           # diffs of the changed spec files
+```
+
+In the dashboard, open **Changes** and switch the requirements section from **List** to **Diff** to compare each changed requirement with its earlier version: the text word by word, and level, priority, effort, marks and file as old → new. Select a requirement to open it with a diff preview for the compared scope. Select a change note to open the file at the changed line. Use the **Changed** filter to show requirements whose text, citing code, or tagged tests changed, or `changed:text` in the search box.
+
+A change to a test or code does not show that a requirement is met: review it and run your tests.
+
+![The Changes page listing recent commits and the requirements that may be affected](../img/changes.png)
+
+## Dashboard
+
+Run `spec17` or `spec17 serve` to open the dashboard at `http://127.0.0.1:7411/`. The server accepts local connections only. For shared computers, see [stdio setup](../agents/#stdio-or-http).
+
+You can also [open the dashboard in a compatible MCP client](../agents/#open-the-dashboard-in-an-mcp-client).
+
+Open **Requirements** and select an ID to see its tests and code citations. Use the filters to narrow the list. Hold Shift, Ctrl, or Command while clicking to select multiple values in a filter. Copy the URL to link directly to a view or requirement, such as `/requirements/API-02`.
+
+![Requirement API-02 with its tagged test, code citation, and edited spec text](../img/requirements.png)
+
+Open **Tests** to browse detected test cases and their tags.
+
+![Detected tests and filters](../img/tests.png)
+
+To follow references between requirements, switch **Requirements** to **Graph**. Arrows show references and highlighted rings mark cycles. Select a node to see its details.
+
+![Requirements graph showing references and a highlighted cycle](../img/requirements-graph.png)
+
+## CodeGraph
+
+spec17 can read a [CodeGraph](https://github.com/colbymchenry/codegraph) index to link tests to the code they call and find declarations to review.
+
+- **Overlap** lists declarations cited by multiple requirements. Review the requirements to determine whether they agree.
+- **Uncovered** lists declarations with no detected requirement evidence. Review the code to determine whether it needs a requirement.
+
+If an index is missing, the report and dashboard label these checks as unavailable. The `overlap` and `uncovered` commands and tools, including the corresponding `status` flags, return `no .codegraph index here`. If CodeGraph is installed, run `spec17 doctor --fix` or use **Settings** to create or refresh the index.
+
+![Potential overlap between requirements](../img/overlap.png)
+
+![Declarations with no detected requirement evidence](../img/uncovered.png)
+
+## CLI reference
 
 Run spec17 from your project or pass `--root DIR`. By default, spec17 searches the current directory and its parents for specs, then falls back to the nearest Git work tree. Use `--json` for machine-readable results and `spec17 COMMAND --help` for command options.
 
@@ -20,19 +75,7 @@ Run spec17 from your project or pass `--root DIR`. By default, spec17 searches t
 | `spec17 doctor` | Check project setup. Add `--fix` to create or refresh the CodeGraph index when needed. |
 | `spec17 install`, `spec17 uninstall` | Manage the [agent skill and MCP entries](../agents/). |
 
-```sh
-spec17 status --missing               # due requirements with no tagged test
-spec17 trace SCAN-01                  # evidence for one requirement
-spec17 changes --ref main             # changes relative to main
-spec17 status --changed-kind spec     # requirements whose spec text changed since HEAD
-spec17 report --json --root ../other  # JSON for another project
-```
-
-## Dashboard
-
-Run `spec17` or `spec17 serve` to open the dashboard at `http://127.0.0.1:7411/`. The server accepts local connections only. For shared computers, see [stdio setup](../agents/#stdio-or-http).
-
-The MCP server also serves the dashboard as an MCP App. See how to [open the dashboard in an MCP client](../agents/#open-the-dashboard-in-an-mcp-client).
+### Server options
 
 | Option | Effect |
 | --- | --- |
@@ -40,42 +83,6 @@ The MCP server also serves the dashboard as an MCP App. See how to [open the das
 | `spec17 serve --no-open` | Start the server without opening a browser. |
 | `spec17 serve --ui-port N` | Put the dashboard on a separate port. The main port serves only `/mcp`. |
 
-Open **Requirements** and select an ID to see its tests and code citations. Use the filters to narrow the list. Hold Shift, Ctrl, or Command while clicking to select multiple values in a filter. Copy the URL to link directly to a view or requirement, such as `/requirements/API-02`.
-
-![Requirement API-02 with its tagged test, code citation, and edited spec text](../img/requirements.png)
-
-Open **Tests** to browse detected test cases and their tags.
-
-In **Changes**, switch the requirements section from **List** to **Diff** to compare each changed requirement with its earlier version: the text word by word, and level, priority, effort, marks and file as old → new. Select a requirement to open it with a diff preview for the compared scope. Select a change note to open the file at the changed line. Use the **Changed** filter to show requirements whose text, citing code, or tagged tests changed, or `changed:text` in the search box.
-
-![Detected tests and filters](../img/tests.png)
-
-To follow references between requirements, switch **Requirements** to **Graph**. Each arrow points to the referenced requirement. Requirements are grouped and colored by ID prefix. Linked requirements stay together, in the group of their most common prefix. Highlighted rings and arrows mark circular references. Select a node to open its details.
-
-![Requirements graph showing references and a highlighted cycle](../img/requirements-graph.png)
-
-## CodeGraph
-
-spec17 can read a [CodeGraph](https://github.com/colbymchenry/codegraph) index to link tests to the code they call and find declarations to review.
-
-- **Overlap** lists declarations cited by multiple requirements. Review the requirements to determine whether they agree.
-- **Uncovered** lists declarations with no detected requirement evidence. Review the code to determine whether it needs a requirement.
-
-If an index is missing, the report and dashboard label these checks as unavailable. The `overlap` and `uncovered` commands and tools, including the corresponding `status` flags, return `no .codegraph index here`. If CodeGraph is installed, run `spec17 doctor --fix` or use **Settings** to create or refresh the index.
-
-![Potential overlap between requirements](../img/overlap.png)
-
-![Declarations with no detected requirement evidence](../img/uncovered.png)
-
 ## Build from source
 
-See the [build prerequisites and installation steps](../quickstart/#build-from-source).
-
-```sh
-make build     # target/release/spec17, UI embedded
-make install   # into ~/.cargo/bin
-make dev       # Vite dev server (hot reload) + Rust server
-make report    # text report for ROOT (default: this repo)
-```
-
-`SKIP_WEB_BUILD=1` reuses an existing build in `web/dist`. For packaging and publishing, see the [release instructions](https://github.com/kpavlov/spec17#releases).
+See [build prerequisites and installation](../quickstart/#build-from-source) or the [release instructions](https://github.com/kpavlov/spec17#releases) for packaging and publishing.
