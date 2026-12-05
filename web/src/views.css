@@ -46,7 +46,7 @@ pre.log { margin-top: 12px; padding: 10px 14px; background: var(--raised); borde
 .filter-chip button:last-child { flex: 0 0 24px; padding: 0; font-size: 1rem; line-height: 1; }
 .filter-chip button:hover:not(:disabled) { background: color-mix(in srgb, currentColor 12%, transparent); color: inherit; }
 .filter-toggle:is([aria-pressed=true], [aria-expanded=true]) { background: var(--accent); color: var(--card); }
-.filter-toggle:is([aria-pressed=true], [aria-expanded=true]):hover { background: var(--accent-hover); }
+.filter-toggle:is([aria-pressed=true], [aria-expanded=true]):hover:not(:disabled) { background: var(--btn-active-hover); color: var(--card); }
 .filter-toggle .n { margin-inline-start: 2px; font-variant-numeric: tabular-nums; font-weight: var(--weight-semibold); color: var(--accent); }
 .filter-toggle[aria-expanded=true] .n { color: inherit; }
 @media (max-width: 48rem) { .req-toolbar { flex-wrap: wrap; } .req-toolbar input:not([type=checkbox]) { flex-basis: 100%; } }

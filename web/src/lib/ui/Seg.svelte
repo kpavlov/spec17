@@ -34,7 +34,7 @@
   .name { color: var(--muted); font-size: var(--text-sm); margin-right: 8px; }
   button { min-height: 28px; padding: 2px var(--segment-padding-inline, 10px); font-size: var(--text-sm); white-space: nowrap; }
   button:is([aria-checked=true], [aria-pressed=true]) { background: var(--accent); color: var(--card); font-weight: var(--weight-semibold); }
-  button:is([aria-checked=true], [aria-pressed=true]):hover:not(:disabled) { background: var(--accent-hover); }
+  button:is([aria-checked=true], [aria-pressed=true]):hover:not(:disabled) { background: var(--btn-active-hover); color: var(--card); }
   button:is([aria-checked=true], [aria-pressed=true]) .glyph { color: currentColor; }
   button:is([aria-checked=true], [aria-pressed=true]) .dot { background: currentColor; }
   /* the selected label is bold: an invisible bold copy keeps the button as wide as its bold self, so selecting does not move its neighbours */
