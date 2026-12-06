@@ -12,6 +12,7 @@ use reqwest as _;
 #[cfg(debug_assertions)]
 use mime_guess as _;
 use clap::{Args, Parser, Subcommand};
+use ops::spec_diffs;
 use serde_json::json;
 use std::{path::PathBuf, process::ExitCode, sync::Arc};
 
@@ -427,24 +428,6 @@ fn install(root: Option<&std::path::Path>, global: bool, port: Option<u16>, only
     Ok(0)
 }
 
-// (API-27) `diff` without a path: the `diff` tool for each spec file `changes` lists
-// ponytail: every `ops::call` loads the analysis again; share one `Analysis` if many changed spec files make it slow
-fn spec_diffs(root: Option<&std::path::Path>, opts: serde_json::Value) -> Result<(String, serde_json::Value), String> {
-    let call = |name: &str, args: &serde_json::Value| ops::call(root, name, args, "", DEFAULT_PORT).map_err(|e| e.to_string());
-    let (_, changes) = call("changes", &opts)?;
-    let (mut text, mut diffs) = (String::new(), vec![]);
-    for f in changes["files"].as_array().into_iter().flatten().filter(|f| f["kind"] == "spec") {
-        let (t, d) = call("diff", &ops::merge(json!({"path": f["path"]}), opts.clone()))?;
-        text += &t;
-        diffs.push(d);
-    }
-    if diffs.is_empty() {
-        let what = changes["commit"].as_str().map_or_else(|| format!("against {}", changes["reference"].as_str().unwrap_or("HEAD")), |c| format!("in commit {c}"));
-        text = format!("no spec files changed {what}\n");
-    }
-    Ok((text, diffs.into()))
-}
-
 fn run(cli: Cli) -> Result<u8, String> {
     let cmd = cli.cmd.unwrap_or(Cmd::Serve { port: DEFAULT_PORT, ui_port: None, no_open: false });
     if !matches!(cmd, Cmd::Serve { .. }) && (cli.transports.stdio_mcp || cli.transports.no_ui || cli.transports.no_http_mcp) {
@@ -466,7 +449,7 @@ fn run(cli: Cli) -> Result<u8, String> {
         Cmd::Install { global, port, .. } => return install(cli.root.as_deref(), global, Some(port), None),
         Cmd::Uninstall { global, only, .. } => return install(cli.root.as_deref(), global, None, only),
         Cmd::Diff { path: None, ref c } => {
-            let (text, data) = spec_diffs(cli.root.as_deref(), c.json())?;
+            let (text, data) = spec_diffs(cli.root.as_deref(), c.json()).map_err(|e| e.to_string())?;
             if cli.json { println!("{}", serde_json::to_string_pretty(&data).unwrap()) } else { print_colored(&text, color::paint_diff) }
             return Ok(0);
         }

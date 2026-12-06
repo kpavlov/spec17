@@ -479,7 +479,7 @@ impl Project {
         // (SCAN-09) what spec17.json leaves out comes from the CodeGraph file list, else from a walk of the repo
         let graph = Graph::open(&root.join(&cfg.codegraph));
         let indexed = graph.as_ref().ok().and_then(Option::as_ref).and_then(|g| g.file_paths().ok());
-        let files: Vec<String> = indexed.map(|v| v.into_iter().filter(|f| !ignore.hides(f)).collect()).unwrap_or_else(|| detect::walk(&root, &allow, &ignore).iter().filter_map(|f| f.strip_prefix(&root).ok()).map(|f| f.to_string_lossy().replace('\\', "/")).collect());
+        let files: Vec<String> = indexed.map(|v| v.into_iter().filter(|f| !ignore.hides(f)).collect()).unwrap_or_else(|| detect::walk(&root, &allow, &ignore).iter().filter_map(|f| f.strip_prefix(&root).ok()).map(|f| detect::slash(&f.to_string_lossy())).collect());
         let profiles = detect::profiles(&cfg.profiles)?;
         // a hand-written src/tests list keeps the user's meaning: no profile's test-path regex, unless spec17.json sets it
         let own = |p: &detect::Profile| cfg.profiles.iter().filter(|e| e.get("name").and_then(|n| n.as_str()) == Some(&p.name)).collect::<Vec<_>>();
@@ -532,7 +532,7 @@ impl Project {
     }
 
     fn rel(&self, p: &Path) -> String {
-        p.strip_prefix(&self.root).unwrap_or(p).to_string_lossy().replace('\\', "/")
+        detect::slash(&p.strip_prefix(&self.root).unwrap_or(p).to_string_lossy())
     }
 
     /// Every file under `dir`, repo-relative and sorted, walked once (`src`, `tests` and the markdown scans share it).
@@ -954,7 +954,7 @@ impl Project {
 
     pub(crate) fn git(&self, args: &[&str]) -> Result<String, String> {
         // non-ASCII names come back as they are, not as quoted octal escapes
-        let r = Command::new("git").args(["-c", "core.quotepath=false"]).args(args).current_dir(&self.root).output().map_err(|e| format!("git: {e}"))?;
+        let r = Command::new("git").args(["--literal-pathspecs", "-c", "core.quotepath=false"]).args(args).current_dir(&self.root).output().map_err(|e| format!("git: {e}"))?;
         if !r.status.success() {
             // the first line only: outside a work tree git follows its warning with a page of usage text
             return Err(format!("spec17: git {} failed: {}", args.join(" "), String::from_utf8_lossy(&r.stderr).lines().next().unwrap_or("").trim()));

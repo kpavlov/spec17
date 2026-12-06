@@ -1637,3 +1637,162 @@ fn uncovered_checks_every_source_folder() {
     files.sort();
     assert_eq!(files, ["lib/Other.swift", "src/Demo.swift"]);
 }
+
+#[doc = "[GRAPH-07]"]
+#[test]
+fn uncovered_ignores_hidden_files_and_lookalike_folders() {
+    let d = scratch("uncovered-literal");
+    write(&d, "spec17.json", r#"{"tests":["tests"],"src":["src","app_code"],"ext":["swift"]}"#);
+    write(&d, ".spec17ignore", "/src/hidden/\n");
+    write(&d, "SPEC.md", "- DEM-01 MUST — a.\n");
+    write(&d, "src/Demo.swift", "\n\n\n\n");
+    index(&d, true);
+    // `_` is no wildcard and case counts: AppXCode is not app_code
+    Connection::open(d.join(".codegraph/codegraph.db")).unwrap().execute_batch("
+        insert into nodes values ('h1','struct','Hid','Hid','src/hidden/helper.rs',1,3,'internal'),
+                                 ('w1','struct','Wrong','Wrong','AppXCode/wrong.rs',1,3,'internal'),
+                                 ('c1','struct','Case','Case','SRC/case.rs',1,3,'internal');").unwrap();
+    stamp(&d, "src/Demo.swift");
+    let u = Analysis::load(Some(&d)).unwrap().uncovered("", 5, 1).unwrap().unwrap();
+    assert_eq!(u.files.iter().map(|f| f.file.as_str()).collect::<Vec<_>>(), ["src/Demo.swift"]);
+}
+
+/// git in `d`, as the tests commit with it.
+fn git_in(d: &Path, a: &[&str]) -> String {
+    let r = std::process::Command::new("git").args(["-c", "user.name=t", "-c", "user.email=t@t"]).args(a).current_dir(d).output().unwrap();
+    assert!(r.status.success(), "{a:?}: {}", String::from_utf8_lossy(&r.stderr));
+    String::from_utf8_lossy(&r.stdout).trim().to_string()
+}
+
+#[doc = "[SCAN-18, SCAN-20]"]
+#[cfg(unix)] // Windows rejects these names
+#[test]
+fn changes_and_history_keep_files_whose_names_git_quotes() {
+    use spec17_core::ChangeOpts;
+    let d = scratch("quoted-names");
+    write(&d, "spec17.json", r#"{"tests":["tests"],"src":["src"],"ext":["kt"]}"#);
+    let names = ["specs/a\"b.md", "specs/c\td.md"];
+    for n in names {
+        write(&d, n, "- **AAA-01** MUST — one.\n");
+    }
+    write(&d, "specs/plain.md", "- **AAA-02** MUST — two.\n");
+    git_in(&d, &["init", "-q"]);
+    git_in(&d, &["add", "."]);
+    git_in(&d, &["commit", "-qm", "base"]);
+    for n in names {
+        write(&d, n, "- **AAA-01** MUST — one, edited.\n");
+    }
+    write(&d, "specs/new\"one.md", "- **AAA-03** MUST — three.\n"); // untracked
+    let c = Analysis::load(Some(&d)).unwrap().changes(&ChangeOpts::default()).unwrap();
+    let mut files: Vec<_> = c.files.iter().map(|f| format!("{}:{}", f.path, f.kind)).collect();
+    files.sort();
+    assert_eq!(files, ["specs/a\"b.md:spec", "specs/c\td.md:spec", "specs/new\"one.md:spec"]);
+    assert!(c.requirements.iter().any(|r| r.id == "AAA-01" && r.changed == ["spec"]));
+    git_in(&d, &["add", "."]);
+    git_in(&d, &["commit", "-qm", "edit"]);
+    let h = Analysis::load(Some(&d)).unwrap().history("", "", 5, &ChangeOpts::default()).unwrap();
+    assert_eq!(h.commits.len(), 2, "both commits touch a spec");
+}
+
+#[doc = "[SCAN-18, SCAN-20]"]
+#[test]
+fn deleting_the_last_spec_is_a_spec_change() {
+    use spec17_core::ChangeOpts;
+    for (name, spec) in [("last-spec-file", "SPEC.md"), ("last-spec-folder-file", "specs/a.md")] {
+        let d = scratch(name);
+        write(&d, "spec17.json", r#"{"tests":["tests"],"src":["src"],"ext":["kt"]}"#);
+        write(&d, spec, "- **AAA-01** MUST — one.\n");
+        write(&d, "src/a.kt", "// (AAA-01)\nclass A\n");
+        git_in(&d, &["init", "-q"]);
+        git_in(&d, &["add", "."]);
+        git_in(&d, &["commit", "-qm", "base"]);
+        git_in(&d, &["rm", "-q", spec]);
+        let c = Analysis::load(Some(&d)).unwrap().changes(&ChangeOpts::default()).unwrap();
+        assert_eq!(c.files.iter().map(|f| (f.path.as_str(), f.kind.as_str())).collect::<Vec<_>>(), [(spec, "spec")], "{name}");
+        assert!(c.requirements.iter().any(|r| r.id == "AAA-01" && r.deleted), "{name}");
+        git_in(&d, &["commit", "-qm", "drop"]);
+        let h = Analysis::load(Some(&d)).unwrap().history("", "", 5, &ChangeOpts::default()).unwrap();
+        assert_eq!(h.commits.len(), 2, "{name}: the deleting commit is listed");
+    }
+}
+
+#[doc = "[SCAN-30]"]
+#[test]
+fn blame_attributes_commits_in_sha256_repos() {
+    let d = scratch("sha256-blame");
+    write(&d, "spec17.json", r#"{"tests":["tests"],"src":["src"],"ext":["kt"]}"#);
+    write(&d, "SPEC.md", "- **AAA-01** MUST — one.\n");
+    git_in(&d, &["init", "-q", "--object-format=sha256"]);
+    git_in(&d, &["add", "."]);
+    git_in(&d, &["commit", "-qm", "base"]);
+    let c = Analysis::load(Some(&d)).unwrap().blame_commits().unwrap();
+    assert_eq!(c["AAA-01"].sha, git_in(&d, &["rev-parse", "HEAD"]));
+}
+
+#[doc = "[GRAPH-07]"]
+#[test]
+fn overlap_pairs_need_two_specs_unless_asked() {
+    let d = scratch("overlap-specs");
+    write(&d, "spec17.json", r#"{"tests":["tests"],"src":["src"],"ext":["swift"]}"#);
+    write(&d, "specs/a.md", "- **AAA-01** MUST — a.\n- **AAA-02** MUST — b.\n");
+    write(&d, "specs/b.md", "- **BBB-01** MUST — c.\n");
+    write(&d, "src/Demo.swift", "\nstruct Demo {\n  // (AAA-01) (AAA-02)\n}\n");
+    index(&d, true);
+    stamp(&d, "src/Demo.swift");
+    let rows = |same: bool| Analysis::load(Some(&d)).unwrap().overlap("", same).unwrap().unwrap();
+    assert!(rows(false).is_empty(), "one spec twice is no cross-spec overlap");
+    assert_eq!(rows(true)[0].pairs.len(), 1);
+    write(&d, "src/Demo.swift", "\nstruct Demo {\n  // (AAA-01) (BBB-01)\n}\n");
+    let r = rows(false);
+    assert_eq!((r.len(), r[0].pairs.len()), (1, 1));
+}
+
+#[doc = "[SCAN-18, SCAN-20]"]
+#[test]
+fn deleting_a_spec_found_by_content_is_a_spec_change() {
+    use spec17_core::ChangeOpts;
+    let cases = [
+        ("custom", r#"{"specs":"custom"}"#, "custom/behaviour.md"),
+        ("docs", "{}", "docs/behaviour.md"),
+        ("openspec", "{}", "openspec/changes/add/specs/ui/spec.md"),
+    ];
+    for (name, cfg, spec) in cases {
+        let d = scratch(&format!("deleted-{name}"));
+        write(&d, "spec17.json", cfg);
+        write(&d, spec, "- **AAA-01** MUST — one.\n");
+        write(&d, "README.md", "hello\n");
+        git_in(&d, &["init", "-q"]);
+        git_in(&d, &["add", "."]);
+        git_in(&d, &["commit", "-qm", "base"]);
+        git_in(&d, &["rm", "-q", spec]);
+        let c = Analysis::load(Some(&d)).unwrap().changes(&ChangeOpts::default()).unwrap();
+        assert_eq!(c.files.iter().map(|f| (f.path.as_str(), f.kind.as_str())).collect::<Vec<_>>(), [(spec, "spec")], "{name}");
+        git_in(&d, &["commit", "-qm", "drop"]);
+        let h = Analysis::load(Some(&d)).unwrap().history("", "", 5, &ChangeOpts::default()).unwrap();
+        assert_eq!(h.commits.len(), 2, "{name}");
+    }
+}
+
+#[doc = "[SCAN-18, SCAN-19]"]
+#[cfg(unix)]
+#[test]
+fn backslashes_and_glob_characters_in_names_stay_literal() {
+    use spec17_core::ChangeOpts;
+    let d = scratch("literal-names");
+    write(&d, "spec17.json", "{}");
+    for n in ["specs/a\\b.md", "specs/a[1].md", "specs/a1.md"] {
+        write(&d, n, "- **AAA-01** MUST — one.\n");
+    }
+    git_in(&d, &["init", "-q"]);
+    git_in(&d, &["add", "."]);
+    git_in(&d, &["commit", "-qm", "base"]);
+    for n in ["specs/a\\b.md", "specs/a[1].md"] {
+        write(&d, n, "- **AAA-01** MUST — one, edited.\n");
+    }
+    write(&d, "specs/a1.md", "- **AAA-01** MUST — one, other.\n");
+    let a = Analysis::load(Some(&d)).unwrap();
+    let c = a.changes(&ChangeOpts::default()).unwrap();
+    assert!(c.files.iter().any(|f| f.path == "specs/a\\b.md" && f.kind == "spec"), "{:?}", c.files);
+    let diff = a.file_diff("specs/a[1].md", &ChangeOpts::default()).unwrap().diff;
+    assert!(diff.contains("one, edited") && !diff.contains("one, other"), "{diff}");
+}

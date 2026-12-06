@@ -86,7 +86,9 @@ impl Analysis {
         }
         let mut out = vec![];
         for ((file, line, name), ids) in covered {
-            if ids.len() < 2 || !file.contains(only) {
+            // from one spec only, no pair counts unless `same_file`: skip before the quadratic pairing
+            let one_spec = ids.iter().map(|i| &self.s[i].file).collect::<HashSet<_>>().len() < 2;
+            if ids.len() < 2 || (one_spec && !same_file) || !file.contains(only) {
                 continue;
             }
             let mut sorted: Vec<String> = ids.into_iter().collect();
@@ -140,7 +142,7 @@ impl Analysis {
         let mut seen = HashSet::new();
         let mut nodes = vec![];
         for d in &dirs {
-            nodes.extend(g.nodes_under(d)?.into_iter().filter(|n| seen.insert(n.id.clone())));
+            nodes.extend(g.nodes_under(d)?.into_iter().filter(|n| !self.p.ignored(&n.file) && seen.insert(n.id.clone())));
         }
         let app = if dirs.len() == 1 { dirs[0].as_str() } else { "" };
         let below = |file: &str| dirs.iter().filter_map(|d| file.strip_prefix(d.as_str())).min_by_key(|r| r.len()).map(str::to_owned).unwrap_or_else(|| file.to_owned());

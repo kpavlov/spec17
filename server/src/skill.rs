@@ -87,21 +87,49 @@ fn write_config(f: &Path, m: Map<String, Value>) -> Result<(), String> {
 }
 
 // (SETUP-16)
-/// Writes beside the file and renames over it, so a failed write leaves the old one. A symlink and the permissions are kept.
+/// Writes beside the file and renames over it, so a failed write leaves the old one. A symlink and the permissions are kept; a
+/// dangling symlink is an error, not something to replace.
 fn replace_file(f: &Path, text: &str) -> std::io::Result<()> {
-    let target = f.canonicalize().unwrap_or_else(|_| f.to_path_buf());
+    use std::io::Write;
+    let target = match f.canonicalize() {
+        Ok(t) => t,
+        Err(_) if std::fs::symlink_metadata(f).is_ok() => return Err(std::io::Error::other("a symlink to nothing, left untouched")),
+        Err(_) => f.to_path_buf(),
+    };
     let mut tmp = target.clone().into_os_string();
     tmp.push(format!(".{}.tmp", std::process::id()));
     let tmp = PathBuf::from(tmp);
     let write = || {
-        std::fs::write(&tmp, "")?;
+        let mut t = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
         if let Ok(m) = std::fs::metadata(&target) {
-            std::fs::set_permissions(&tmp, m.permissions())?; // before the content: it may hold tokens
+            t.set_permissions(m.permissions())?; // before the content: it may hold tokens
         }
-        std::fs::write(&tmp, text)?;
+        t.write_all(text.as_bytes())?;
+        drop(t);
         std::fs::rename(&tmp, &target)
     };
     write().inspect_err(|_| { let _ = std::fs::remove_file(&tmp); })
+}
+
+/// Runs `edit` (read, merge, write of `f`) while holding `<f>.lock`, created exclusively, so two installs cannot lose each other's entry.
+// shortcut: a process killed mid-edit leaves the lock behind; after 5 s the error names it, and deleting it is the fix.
+fn locked<T>(f: &Path, edit: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    // the resolved target, so two paths through symlinks to one file share the lock
+    let mut lock = f.canonicalize().unwrap_or_else(|_| f.to_path_buf()).into_os_string();
+    lock.push(".lock");
+    let lock = PathBuf::from(lock);
+    for _ in 0..100 {
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&lock) {
+            Ok(_) => {
+                let r = edit();
+                let _ = std::fs::remove_file(&lock);
+                return r;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => std::thread::sleep(std::time::Duration::from_millis(50)),
+            Err(e) => return Err(format!("{}: {e}", lock.display())),
+        }
+    }
+    Err(format!("{}: still locked after 5 s; remove it if no install is running", lock.display()))
 }
 
 // (SETUP-01, SETUP-02)
@@ -128,7 +156,11 @@ pub fn add_codegraph(base: &Path) -> Result<(PathBuf, McpChange), String> {
 
 fn add_server(base: &Path, name: &str, entry: Value, replace: bool) -> Result<(PathBuf, McpChange), String> {
     let f = base.join(".mcp.json");
-    let existing = read_config(&f)?;
+    locked(&f, || add_server_locked(&f, name, entry, replace))
+}
+
+fn add_server_locked(f: &Path, name: &str, entry: Value, replace: bool) -> Result<(PathBuf, McpChange), String> {
+    let existing = read_config(f)?;
     let created = existing.is_none();
     let mut m = existing.unwrap_or_default();
     let servers = m.entry("mcpServers").or_insert_with(|| json!({}));
@@ -141,9 +173,9 @@ fn add_server(base: &Path, name: &str, entry: Value, replace: bool) -> Result<(P
     };
     if !matches!(change, McpChange::Unchanged) {
         servers.insert(name.into(), entry);
-        write_config(&f, m)?;
+        write_config(f, m)?;
     }
-    Ok((f, change))
+    Ok((f.to_path_buf(), change))
 }
 
 // (SETUP-03)
@@ -159,13 +191,15 @@ pub fn remove_codegraph(base: &Path) -> Result<(PathBuf, McpChange), String> {
 
 fn remove_server(base: &Path, name: &str) -> Result<(PathBuf, McpChange), String> {
     let f = base.join(".mcp.json");
-    let Some(mut m) = read_config(&f)? else { return Ok((f, McpChange::Absent)) };
-    let Some(Value::Object(servers)) = m.get_mut("mcpServers") else { return Ok((f, McpChange::Absent)) };
-    if servers.remove(name).is_none() {
-        return Ok((f, McpChange::Absent));
-    }
-    write_config(&f, m)?;
-    Ok((f, McpChange::Removed))
+    locked(&f, || {
+        let Some(mut m) = read_config(&f)? else { return Ok((f.clone(), McpChange::Absent)) };
+        let Some(Value::Object(servers)) = m.get_mut("mcpServers") else { return Ok((f.clone(), McpChange::Absent)) };
+        if servers.remove(name).is_none() {
+            return Ok((f.clone(), McpChange::Absent));
+        }
+        write_config(&f, m)?;
+        Ok((f.clone(), McpChange::Removed))
+    })
 }
 
 /// The repo root for project installs (`--root`, else the nearest ancestor with specs or a git work tree; else the cwd).
@@ -622,5 +656,54 @@ mod tests {
         assert!(std::fs::read_to_string(&real).unwrap().contains("spec17"));
         assert_eq!(real.metadata().unwrap().permissions().mode() & 0o777, 0o600);
         assert_eq!(std::fs::read_dir(&d).unwrap().count(), 2, "no temporary file left");
+    }
+
+    #[doc = "[SETUP-16]"]
+    #[test]
+    fn concurrent_installs_keep_every_entry() {
+        let d = tmp("race");
+        std::thread::scope(|s| {
+            for i in 0..8 {
+                let d = &d;
+                s.spawn(move || if i % 2 == 0 { add_mcp(d, 1234).unwrap() } else { add_codegraph(d).unwrap() });
+            }
+        });
+        let m = read_config(&d.join(".mcp.json")).unwrap().unwrap();
+        assert!(m["mcpServers"].get(NAME).is_some() && m["mcpServers"].get(CODEGRAPH).is_some(), "{m:?}");
+        assert!(std::fs::read_dir(&d).unwrap().all(|e| e.unwrap().file_name() == ".mcp.json"), "no lock or temp file stays");
+    }
+
+    #[doc = "[SETUP-16]"]
+    #[cfg(unix)]
+    #[test]
+    fn installs_through_two_symlinks_to_one_file_keep_every_entry() {
+        let d = tmp("shared");
+        let (a, b) = (d.join("a"), d.join("b"));
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+        std::fs::write(d.join("shared.json"), "{}").unwrap();
+        for p in [&a, &b] {
+            std::os::unix::fs::symlink(d.join("shared.json"), p.join(".mcp.json")).unwrap();
+        }
+        for _ in 0..20 {
+            std::thread::scope(|s| {
+                s.spawn(|| add_mcp(&a, 1234).unwrap());
+                s.spawn(|| add_codegraph(&b).unwrap());
+            });
+            let m = read_config(&d.join("shared.json")).unwrap().unwrap();
+            assert!(m["mcpServers"].get(NAME).is_some() && m["mcpServers"].get(CODEGRAPH).is_some(), "{m:?}");
+            std::fs::write(d.join("shared.json"), "{}").unwrap();
+        }
+    }
+
+    #[doc = "[SETUP-16]"]
+    #[cfg(unix)]
+    #[test]
+    fn a_dangling_mcp_json_symlink_is_not_replaced() {
+        let d = tmp("dangling");
+        std::os::unix::fs::symlink(d.join("missing.json"), d.join(".mcp.json")).unwrap();
+        assert!(add_mcp(&d, 1234).is_err());
+        assert!(std::fs::symlink_metadata(d.join(".mcp.json")).unwrap().file_type().is_symlink());
+        assert!(!d.join("missing.json").exists());
     }
 }
