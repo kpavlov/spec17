@@ -94,13 +94,16 @@ export function requirementText(id: string): Promise<string> {
   return cache.get(id)!;
 }
 
+// every row: the lists, search and totals must agree
+export const ALL_ROWS = { all: true, limit: Number.MAX_SAFE_INTEGER };
+
 let loadId = 0;
 /** How many loads have started. */
 export const loadCount = () => loadId;
 export async function load() {
   data.error = "";
   const me = ++loadId;
-  const [r, s] = await guard(Promise.all([call("report", { limit: 1000 }), call("status", { all: true, limit: 5000 })]));
+  const [r, s] = await guard(Promise.all([call("report", { limit: 1000 }), call("status", ALL_ROWS)]));
   if (me !== loadId) return; // a newer load started meanwhile: its answer wins
   data.report = r.data;
   data.rows = s.data.rows;

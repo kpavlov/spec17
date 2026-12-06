@@ -12,6 +12,7 @@ use reqwest as _;
 #[cfg(debug_assertions)]
 use mime_guess as _;
 use clap::{Args, Parser, Subcommand};
+use ops::spec_diffs;
 use serde_json::json;
 use std::{path::PathBuf, process::ExitCode, sync::Arc};
 
@@ -215,17 +216,6 @@ struct ChangeArgs {
 impl ChangeArgs {
     fn json(&self) -> serde_json::Value {
         json!({"ref": self.reference, "commit": self.commit, "staged": self.staged, "include_untracked": !self.no_untracked, "ignore_whitespace": self.ignore_whitespace, "show_ignored": self.show_ignored, "show_all": self.show_all})
-    }
-}
-
-trait Merged {
-    fn merged(self, other: serde_json::Value) -> serde_json::Value;
-}
-
-impl Merged for serde_json::Value {
-    fn merged(mut self, other: serde_json::Value) -> serde_json::Value {
-        self.as_object_mut().unwrap().extend(other.as_object().unwrap().clone());
-        self
     }
 }
 
@@ -438,24 +428,6 @@ fn install(root: Option<&std::path::Path>, global: bool, port: Option<u16>, only
     Ok(0)
 }
 
-// (API-27) `diff` without a path: the `diff` tool for each spec file `changes` lists
-// ponytail: every `ops::call` loads the analysis again; share one `Analysis` if many changed spec files make it slow
-fn spec_diffs(root: Option<&std::path::Path>, opts: serde_json::Value) -> Result<(String, serde_json::Value), String> {
-    let call = |name: &str, args: &serde_json::Value| ops::call(root, name, args, "", DEFAULT_PORT).map_err(|e| e.to_string());
-    let (_, changes) = call("changes", &opts)?;
-    let (mut text, mut diffs) = (String::new(), vec![]);
-    for f in changes["files"].as_array().into_iter().flatten().filter(|f| f["kind"] == "spec") {
-        let (t, d) = call("diff", &json!({"path": f["path"]}).merged(opts.clone()))?;
-        text += &t;
-        diffs.push(d);
-    }
-    if diffs.is_empty() {
-        let what = changes["commit"].as_str().map_or_else(|| format!("against {}", changes["reference"].as_str().unwrap_or("HEAD")), |c| format!("in commit {c}"));
-        text = format!("no spec files changed {what}\n");
-    }
-    Ok((text, diffs.into()))
-}
-
 fn run(cli: Cli) -> Result<u8, String> {
     let cmd = cli.cmd.unwrap_or(Cmd::Serve { port: DEFAULT_PORT, ui_port: None, no_open: false });
     if !matches!(cmd, Cmd::Serve { .. }) && (cli.transports.stdio_mcp || cli.transports.no_ui || cli.transports.no_http_mcp) {
@@ -477,7 +449,7 @@ fn run(cli: Cli) -> Result<u8, String> {
         Cmd::Install { global, port, .. } => return install(cli.root.as_deref(), global, Some(port), None),
         Cmd::Uninstall { global, only, .. } => return install(cli.root.as_deref(), global, None, only),
         Cmd::Diff { path: None, ref c } => {
-            let (text, data) = spec_diffs(cli.root.as_deref(), c.json())?;
+            let (text, data) = spec_diffs(cli.root.as_deref(), c.json()).map_err(|e| e.to_string())?;
             if cli.json { println!("{}", serde_json::to_string_pretty(&data).unwrap()) } else { print_colored(&text, color::paint_diff) }
             return Ok(0);
         }
@@ -492,9 +464,9 @@ fn run(cli: Cli) -> Result<u8, String> {
             _ => ("status", s.json()),
         },
         Cmd::Trace { id, .. } => ("trace", json!({"id": id})),
-        Cmd::Changes { c, changed_kind } => ("changes", c.json().merged(json!({"changed_kind": changed_kind}))),
-        Cmd::Diff { path, c } => ("diff", json!({"path": path}).merged(c.json())),
-        Cmd::History { base, head, limit, c } => ("history", json!({"base": base, "head": head, "limit": limit}).merged(c.json())),
+        Cmd::Changes { c, changed_kind } => ("changes", ops::merge(c.json(), json!({"changed_kind": changed_kind}))),
+        Cmd::Diff { path, c } => ("diff", ops::merge(json!({"path": path}), c.json())),
+        Cmd::History { base, head, limit, c } => ("history", ops::merge(json!({"base": base, "head": head, "limit": limit}), c.json())),
         Cmd::Overlap { path, all } => ("overlap", json!({"path": path, "all": all})),
         Cmd::Uncovered { path, fanin, min_lines } => ("uncovered", json!({"path": path, "fanin": fanin, "min": min_lines})),
         Cmd::Serve { .. } | Cmd::Install { .. } | Cmd::Uninstall { .. } | Cmd::Doctor { .. } => return Err("not a tool command".into()),

@@ -140,8 +140,10 @@ impl Graph {
 
     /// Every node under `prefix`, in index order.
     pub fn nodes_under(&self, prefix: &str) -> R<Vec<Node>> {
-        let mut st = self.c.prepare("select id, kind, name, qualified_name, file_path, start_line, end_line, coalesce(visibility,'') from nodes where file_path like ?1")?;
-        let rows = st.query_map([format!("{prefix}%")], |r| {
+        let mut st = self.c.prepare("select id, kind, name, qualified_name, file_path, start_line, end_line, coalesce(visibility,'') from nodes where file_path >= ?1 and file_path < ?2")?;
+        // a literal, case-sensitive range: `like` would read `_` as a wildcard and ignore ASCII case
+        let hi = format!("{prefix}\u{10FFFF}");
+        let rows = st.query_map([prefix, hi.as_str()], |r| {
             Ok(Node { id: r.get(0)?, kind: r.get(1)?, name: r.get(2)?, qualified: r.get(3)?, file: r.get(4)?, lo: r.get(5)?, hi: r.get(6)?, visibility: r.get(7)? })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)

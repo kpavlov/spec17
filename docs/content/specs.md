@@ -212,7 +212,7 @@ spec17 detects the project layout by default. Put `spec17.json` at the project r
 | --- | --- |
 | `retired_prefixes` | Keep reporting dangling references after retiring an entire ID prefix. |
 | `codegraph` | Set the index path. The default is `.codegraph/codegraph.db`. |
-| `infra_paths` | Set path prefixes under the first source folder that `uncovered` treats as infrastructure. |
+| `infra_paths` | Set path prefixes under any source folder that `uncovered` treats as infrastructure. |
 | `priority`, `effort` | Override the patterns for [requirement hints](#priority-and-effort). |
 | `profiles` | Override language detection rules or add a language. |
 

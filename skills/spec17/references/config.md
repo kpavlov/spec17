@@ -46,7 +46,7 @@ At the repo root, set only the fields that need an override. For example, if Rus
 | `priority`, `effort` | Ordered arrays of regexes for requirement text. A nonempty list replaces the defaults. The first nonempty capture group 1, in pattern order, supplies the value. |
 | `retired_prefixes` | Array of strings naming extra prefixes to check for dangling citations even after their requirements disappear. |
 | `codegraph` | Index path, default `.codegraph/codegraph.db`. |
-| `infra_paths` | Array of path prefixes under the first source folder to exclude from uncovered-code candidates. |
+| `infra_paths` | Array of path prefixes under any source folder to exclude from uncovered-code candidates. |
 
 Each entry in `profiles` requires a string `name`. A built-in name overrides only the supplied fields. A new name adds a profile ahead of the built-ins, so it can claim a shared extension. For example, `{"name":"rust","assert":"assert!|panic!"}` replaces the Rust assertion pattern.
 

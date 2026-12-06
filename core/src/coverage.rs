@@ -29,7 +29,7 @@ pub struct Unit {
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct UncoveredFile {
-    /// Relative to the app dir.
+    /// Relative to the source folder when there is one, else to the repo root.
     pub file: String,
     pub lines: i64,
     pub units: Vec<Unit>,
@@ -86,7 +86,9 @@ impl Analysis {
         }
         let mut out = vec![];
         for ((file, line, name), ids) in covered {
-            if ids.len() < 2 || !file.contains(only) {
+            // from one spec only, no pair counts unless `same_file`: skip before the quadratic pairing
+            let one_spec = ids.iter().map(|i| &self.s[i].file).collect::<HashSet<_>>().len() < 2;
+            if ids.len() < 2 || (one_spec && !same_file) || !file.contains(only) {
                 continue;
             }
             let mut sorted: Vec<String> = ids.into_iter().collect();
@@ -135,8 +137,15 @@ impl Analysis {
     /// Top-level units of the app that no requirement covers. `Ok(None)` without an index.
     pub fn uncovered(&self, only: &str, fanin: usize, min_lines: i64) -> Result<Option<Uncovered>, GraphError> {
         let Some(g) = &self.graph else { return Ok(None) };
-        let app = self.app();
-        let nodes = g.nodes_under(&app)?;
+        // (GRAPH-07) every source folder; with one, paths are shown relative to it
+        let dirs: Vec<String> = if self.p.cfg.src.is_empty() { vec![String::new()] } else { self.p.cfg.src.iter().map(|d| if d == "." { String::new() } else { format!("{d}/") }).collect() };
+        let mut seen = HashSet::new();
+        let mut nodes = vec![];
+        for d in &dirs {
+            nodes.extend(g.nodes_under(d)?.into_iter().filter(|n| !self.p.ignored(&n.file) && seen.insert(n.id.clone())));
+        }
+        let app = if dirs.len() == 1 { dirs[0].as_str() } else { "" };
+        let below = |file: &str| dirs.iter().filter_map(|d| file.strip_prefix(d.as_str())).min_by_key(|r| r.len()).map(str::to_owned).unwrap_or_else(|| file.to_owned());
         let by_id: HashMap<&str, &crate::codegraph::Node> = nodes.iter().map(|n| (n.id.as_str(), n)).collect();
         // the top-level declaration a node lives in
         let unit_of = |id: &str| by_id.get(id).filter(|n| !matches!(n.kind.as_str(), "file" | "import")).map(|n| (n.file.clone(), n.qualified.split("::").next().unwrap_or("").to_string()));
@@ -178,7 +187,7 @@ impl Analysis {
         let mut skipped = Skipped { covered: 0, shared: 0, infra: 0, small: 0 };
         let mut out: Vec<&Unit> = vec![];
         for (k, u) in &units {
-            let rel = u.file.strip_prefix(&app).unwrap_or(&u.file);
+            let rel = below(&u.file);
             if covered.contains(k) || used_by_cited.contains(k) || tested.contains(&u.name) {
                 skipped.covered += 1;
             } else if infra.iter().any(|p| rel.starts_with(p.as_str())) {
@@ -193,7 +202,7 @@ impl Analysis {
         }
         let mut by: IndexMap<String, Vec<Unit>> = IndexMap::new();
         for u in &out {
-            by.entry(u.file.strip_prefix(&app).unwrap_or(&u.file).to_string()).or_default().push((*u).clone());
+            by.entry(u.file.strip_prefix(app).unwrap_or(&u.file).to_string()).or_default().push((*u).clone());
         }
         let size = |us: &[Unit]| us.iter().map(|u| u.hi - u.lo + 1).sum::<i64>();
         let mut files: Vec<UncoveredFile> = by.into_iter().map(|(file, mut units)| {

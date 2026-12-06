@@ -185,7 +185,7 @@ fn required(mut schema: Value, field: &str) -> Value {
     schema
 }
 
-fn merge(mut a: Value, b: Value) -> Value {
+pub(crate) fn merge(mut a: Value, b: Value) -> Value {
     a.as_object_mut().unwrap().extend(b.as_object().unwrap().clone());
     a
 }
@@ -357,6 +357,24 @@ pub fn call(root: Option<&Path>, name: &str, args: &Value, dashboard: &str, mcp_
         other => return Err(format!("unknown tool {other}").into()),
     };
     Ok(out)
+}
+
+// (API-27) `diff` without a path: the `diff` tool for each spec file `changes` lists, on one analysis
+pub fn spec_diffs(root: Option<&Path>, args: Value) -> Result<(String, Value), ToolError> {
+    let a = Analysis::load(root)?;
+    let changes = a.changes(&ChangeOpts { kinds: kinds_arg(&args)?, ..change_opts(&args) })?;
+    let (mut text, mut diffs) = (String::new(), vec![]);
+    let (o, listing) = (change_opts(&args), a.p.file_changes(&change_opts(&args))?);
+    for f in changes.files.iter().filter(|f| f.kind == "spec") {
+        let d = a.file_diff_in(&f.path, &o, &listing)?;
+        text += &d.text(&a);
+        diffs.push(json!(d));
+    }
+    if diffs.is_empty() {
+        let what = changes.commit.as_ref().map_or_else(|| format!("against {}", changes.reference), |c| format!("in commit {c}"));
+        text = format!("no spec files changed {what}\n");
+    }
+    Ok((text, diffs.into()))
 }
 
 // (API-03)

@@ -46,7 +46,7 @@ Report one table: declaration, IDs, verdict, one line of evidence. Quote both bu
 
 ## uncovered: code with no requirement
 
-`uncovered` reads the CodeGraph index and lists top-level types and functions under the first configured source folder (`src[0]`, or the repo when empty or `.`) with no detected requirement link. Files are sorted by total uncovered lines, with units in source order, as `Name:first-last` line ranges. These are candidates for a **missing requirement**, not proof.
+`uncovered` reads the CodeGraph index and lists top-level types and functions under every configured source folder (`src`, or the repo when empty or `.`) with no detected requirement link. Paths are relative to the source folder when there is one, else to the repo root; a `PATH` filter starts the same way. Files are sorted by total uncovered lines, with units in source order, as `Name:first-last` line ranges. These are candidates for a **missing requirement**, not proof.
 
 A unit is listed only if all of this holds, so shared plumbing does not drown the result:
 - No spec ID is cited in a comment inside it or within the four lines above it.
