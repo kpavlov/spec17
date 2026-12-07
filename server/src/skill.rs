@@ -114,8 +114,8 @@ fn replace_file(f: &Path, text: &str) -> std::io::Result<()> {
 /// Runs `edit` (read, merge, write of `f`) while holding `<f>.lock`, created exclusively, so two installs cannot lose each other's entry.
 // shortcut: a process killed mid-edit leaves the lock behind; after 5 s the error names it, and deleting it is the fix.
 fn locked<T>(f: &Path, edit: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
-    // the resolved target, so two paths through symlinks to one file share the lock
-    let mut lock = f.canonicalize().unwrap_or_else(|_| f.to_path_buf()).into_os_string();
+    // `f` is the resolved target, so two paths through symlinks to one file share the lock
+    let mut lock = f.as_os_str().to_owned();
     lock.push(".lock");
     let lock = PathBuf::from(lock);
     for _ in 0..100 {
@@ -156,7 +156,17 @@ pub fn add_codegraph(base: &Path) -> Result<(PathBuf, McpChange), String> {
 
 fn add_server(base: &Path, name: &str, entry: Value, replace: bool) -> Result<(PathBuf, McpChange), String> {
     let f = base.join(".mcp.json");
-    locked(&f, || add_server_locked(&f, name, entry, replace))
+    let target = resolve(&f)?;
+    locked(&target, || add_server_locked(&target, name, entry, replace)).map(|(_, change)| (f, change))
+}
+
+/// The file `f` stands for, resolved once before anything is read: a symlink to nothing is refused, not followed and recreated.
+fn resolve(f: &Path) -> Result<PathBuf, String> {
+    match f.canonicalize() {
+        Ok(t) => Ok(t),
+        Err(_) if std::fs::symlink_metadata(f).is_ok() => Err(format!("{}: a symlink to nothing, left untouched", f.display())),
+        Err(_) => Ok(f.to_path_buf()),
+    }
 }
 
 fn add_server_locked(f: &Path, name: &str, entry: Value, replace: bool) -> Result<(PathBuf, McpChange), String> {
@@ -191,15 +201,17 @@ pub fn remove_codegraph(base: &Path) -> Result<(PathBuf, McpChange), String> {
 
 fn remove_server(base: &Path, name: &str) -> Result<(PathBuf, McpChange), String> {
     let f = base.join(".mcp.json");
-    locked(&f, || {
-        let Some(mut m) = read_config(&f)? else { return Ok((f.clone(), McpChange::Absent)) };
-        let Some(Value::Object(servers)) = m.get_mut("mcpServers") else { return Ok((f.clone(), McpChange::Absent)) };
+    let target = resolve(&f)?;
+    let change = locked(&target, || {
+        let Some(mut m) = read_config(&target)? else { return Ok(McpChange::Absent) };
+        let Some(Value::Object(servers)) = m.get_mut("mcpServers") else { return Ok(McpChange::Absent) };
         if servers.remove(name).is_none() {
-            return Ok((f.clone(), McpChange::Absent));
+            return Ok(McpChange::Absent);
         }
-        write_config(&f, m)?;
-        Ok((f.clone(), McpChange::Removed))
-    })
+        write_config(&target, m)?;
+        Ok(McpChange::Removed)
+    })?;
+    Ok((f, change))
 }
 
 /// The repo root for project installs (`--root`, else the nearest ancestor with specs or a git work tree; else the cwd).
