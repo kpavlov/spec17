@@ -786,7 +786,7 @@ impl Analysis {
         // the same file at -U0 says what each hunk touches; a context hunk takes the notes of the -U0 hunks that start inside it
         let mut z = self.p.diff_args(o, if o.ignore_whitespace { &["-U0", "-w"] } else { &["-U0"] })?;
         z.extend(paths);
-        let zero = if f.stage == "untracked" { self.p.hunks(o, files, IndexMap::new())?.shift_remove(path).unwrap_or_default() } else { parse_hunks(&self.p.run(z)?).shift_remove(path).unwrap_or_default() };
+        let zero = if f.stage == "untracked" { self.p.hunks(o, std::slice::from_ref(&f), IndexMap::new())?.shift_remove(path).unwrap_or_default() } else { parse_hunks(&self.p.run(z)?).shift_remove(path).unwrap_or_default() };
         let roles = kinds.roles(path, &o.seen_at());
         let notes = if roles.is_empty() { vec![vec![]; zero.len()] } else { self.hunk_notes(path, &zero, &self.new_lines(o, path), &self.old_lines(o, f.old_path.as_deref().unwrap_or(path)), &roles) };
         let mut hunks: Vec<(i64, i64, HunkInfo)> = text.lines().filter(|l| l.starts_with("@@")).filter_map(|l| {

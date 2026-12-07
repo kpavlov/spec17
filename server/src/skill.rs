@@ -104,13 +104,75 @@ fn replace_file(f: &Path, text: &str) -> std::io::Result<()> {
     let mut t = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
     let mut write = || {
         if let Ok(m) = std::fs::metadata(&target) {
-            t.set_permissions(m.permissions())?; // before the content: it may hold tokens
+            // before the content, which may hold tokens; group first, since a chown can clear mode bits
+            #[cfg(unix)]
+            keep_group(&m, &t)?;
+            t.set_permissions(m.permissions())?;
+            copy_acl(&target, &t)?;
         }
         t.write_all(text.as_bytes())?;
         t.sync_all()?;
         std::fs::rename(&tmp, &target)
     };
     write().inspect_err(|_| { let _ = std::fs::remove_file(&tmp); })
+}
+
+#[cfg(unix)]
+fn keep_group(m: &std::fs::Metadata, t: &std::fs::File) -> std::io::Result<()> {
+    use std::os::unix::fs::MetadataExt;
+    // only when it differs: macOS already gives a new file the folder's group, and a needless chown may be refused
+    if t.metadata()?.gid() != m.gid() {
+        std::os::unix::fs::fchown(t, None, Some(m.gid()))?;
+    }
+    Ok(())
+}
+
+/// Gives the replacement the access ACL of `from` (none if it has none), as the in-place write used to keep it.
+#[cfg(target_os = "macos")]
+fn copy_acl(from: &Path, t: &std::fs::File) -> std::io::Result<()> {
+    use std::os::fd::AsRawFd;
+    let src = std::fs::File::open(from)?;
+    // SAFETY: both descriptors stay open for the call; a null state is allowed
+    if unsafe { libc::fcopyfile(src.as_raw_fd(), t.as_raw_fd(), std::ptr::null_mut(), libc::COPYFILE_ACL) } < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn copy_acl(from: &Path, t: &std::fs::File) -> std::io::Result<()> {
+    use std::os::fd::AsRawFd;
+    const ACL: &std::ffi::CStr = c"system.posix_acl_access";
+    let none = |e: &std::io::Error| matches!(e.raw_os_error(), Some(libc::ENODATA | libc::ENOTSUP));
+    let src = std::fs::File::open(from)?;
+    // SAFETY: the descriptors stay open, the name is NUL-terminated, and each buffer is as long as the size passed
+    let size = unsafe { libc::fgetxattr(src.as_raw_fd(), ACL.as_ptr(), std::ptr::null_mut(), 0) };
+    if size < 0 {
+        let e = std::io::Error::last_os_error();
+        if !none(&e) {
+            return Err(e);
+        }
+        // no ACL there: drop one a default ACL of the folder gave the new file
+        if unsafe { libc::fremovexattr(t.as_raw_fd(), ACL.as_ptr()) } < 0 {
+            let e = std::io::Error::last_os_error();
+            if !none(&e) {
+                return Err(e);
+            }
+        }
+        return Ok(());
+    }
+    let mut buf = vec![0u8; size as usize];
+    let n = unsafe { libc::fgetxattr(src.as_raw_fd(), ACL.as_ptr(), buf.as_mut_ptr().cast(), buf.len()) };
+    if n < 0 || unsafe { libc::fsetxattr(t.as_raw_fd(), ACL.as_ptr(), buf.as_ptr().cast(), n as usize, 0) } < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+// shortcut: no ACL copy outside macOS and Linux; add one if spec17 is used on a BSD with ACLs
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+fn copy_acl(_: &Path, _: &std::fs::File) -> std::io::Result<()> {
+    Ok(())
 }
 
 /// Runs `edit` (read, merge, write of `f`) while holding `<f>.lock`, created exclusively, so two installs cannot lose each other's entry.
@@ -159,6 +221,10 @@ pub fn add_codegraph(base: &Path) -> Result<(PathBuf, McpChange), String> {
 fn add_server(base: &Path, name: &str, entry: Value, replace: bool) -> Result<(PathBuf, McpChange), String> {
     let f = base.join(".mcp.json");
     let target = resolve(&f)?;
+    // a no-op takes no lock, so it works in a folder this user cannot write; a change rereads under the lock
+    if read_config(&target)?.and_then(|m| m.get("mcpServers")?.get(name).cloned()).is_some_and(|v| v == entry || !replace) {
+        return Ok((f, McpChange::Unchanged));
+    }
     locked(&target, || add_server_locked(&target, name, entry, replace)).map(|(_, change)| (f, change))
 }
 
@@ -204,6 +270,9 @@ pub fn remove_codegraph(base: &Path) -> Result<(PathBuf, McpChange), String> {
 fn remove_server(base: &Path, name: &str) -> Result<(PathBuf, McpChange), String> {
     let f = base.join(".mcp.json");
     let target = resolve(&f)?;
+    if !read_config(&target)?.is_some_and(|m| m.get("mcpServers").and_then(|s| s.get(name)).is_some()) {
+        return Ok((f, McpChange::Absent)); // nothing to remove: no lock, as in `add_server`
+    }
     let change = locked(&target, || {
         let Some(mut m) = read_config(&target)? else { return Ok(McpChange::Absent) };
         let Some(Value::Object(servers)) = m.get_mut("mcpServers") else { return Ok(McpChange::Absent) };
@@ -670,6 +739,47 @@ mod tests {
         assert!(std::fs::read_to_string(&real).unwrap().contains("spec17"));
         assert_eq!(real.metadata().unwrap().permissions().mode() & 0o777, 0o600);
         assert_eq!(std::fs::read_dir(&d).unwrap().count(), 2, "no temporary file left");
+    }
+
+    #[doc = "[SETUP-16]"]
+    #[cfg(unix)]
+    #[test]
+    fn a_no_op_needs_no_writable_folder() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tmp("readonly");
+        add_mcp(&d, 1234).unwrap();
+        std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let (same, absent) = (add_mcp(&d, 1234), remove_codegraph(&d));
+        std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(matches!(same.unwrap().1, McpChange::Unchanged) && matches!(absent.unwrap().1, McpChange::Absent));
+    }
+
+    #[doc = "[SETUP-16]"]
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn config_rewrite_keeps_the_acl() {
+        let d = tmp("acl");
+        let f = d.join(".mcp.json");
+        std::fs::write(&f, "{}").unwrap();
+        let acl = || String::from_utf8(std::process::Command::new("ls").arg("-le").arg(&f).output().unwrap().stdout).unwrap();
+        assert!(std::process::Command::new("chmod").args(["+a", "everyone allow readattr"]).arg(&f).status().unwrap().success());
+        add_mcp(&d, 1234).unwrap();
+        assert!(acl().contains("everyone allow readattr"), "{}", acl());
+    }
+
+    #[doc = "[SETUP-16]"]
+    #[cfg(unix)]
+    #[test]
+    fn config_rewrite_keeps_the_group() {
+        use std::os::unix::fs::MetadataExt;
+        let ids = String::from_utf8(std::process::Command::new("id").arg("-G").output().unwrap().stdout).unwrap();
+        let d = tmp("group");
+        let f = d.join(".mcp.json");
+        std::fs::write(&f, "{}").unwrap();
+        let Some(other) = ids.split_whitespace().filter_map(|g| g.parse::<u32>().ok()).find(|g| *g != f.metadata().unwrap().gid()) else { return }; // one group only: nothing to check
+        std::os::unix::fs::chown(&f, None, Some(other)).unwrap();
+        add_mcp(&d, 1234).unwrap();
+        assert_eq!(f.metadata().unwrap().gid(), other);
     }
 
     #[doc = "[SETUP-16]"]

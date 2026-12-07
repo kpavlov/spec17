@@ -1800,14 +1800,16 @@ fn backslashes_and_glob_characters_in_names_stay_literal() {
 #[doc = "[GRAPH-07]"]
 #[test]
 fn uncovered_accepts_a_source_folder_with_a_trailing_slash() {
-    let d = scratch("uncovered-slash");
-    write(&d, "spec17.json", r#"{"tests":["tests"],"src":["src/"],"ext":["swift"]}"#);
-    write(&d, "SPEC.md", "- DEM-01 MUST — a.\n");
-    write(&d, "src/Demo.swift", "\n\n\n\n");
-    index(&d, true);
-    stamp(&d, "src/Demo.swift");
-    let u = Analysis::load(Some(&d)).unwrap().uncovered("", 5, 1).unwrap().unwrap();
-    assert_eq!(u.files.iter().map(|f| f.file.as_str()).collect::<Vec<_>>(), ["Demo.swift"]);
+    for (tag, src) in [("uncovered-slash", r#"["src/"]"#), ("uncovered-slash-twice", r#"["src","src/"]"#)] {
+        let d = scratch(tag);
+        write(&d, "spec17.json", &format!(r#"{{"tests":["tests"],"src":{src},"ext":["swift"]}}"#));
+        write(&d, "SPEC.md", "- DEM-01 MUST — a.\n");
+        write(&d, "src/Demo.swift", "\n\n\n\n");
+        index(&d, true);
+        stamp(&d, "src/Demo.swift");
+        let u = Analysis::load(Some(&d)).unwrap().uncovered("", 5, 1).unwrap().unwrap();
+        assert_eq!(u.files.iter().map(|f| f.file.as_str()).collect::<Vec<_>>(), ["Demo.swift"], "{src}");
+    }
 }
 
 #[doc = "[SCAN-30]"]
