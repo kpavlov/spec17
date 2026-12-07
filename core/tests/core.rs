@@ -1809,3 +1809,29 @@ fn uncovered_accepts_a_source_folder_with_a_trailing_slash() {
     let u = Analysis::load(Some(&d)).unwrap().uncovered("", 5, 1).unwrap().unwrap();
     assert_eq!(u.files.iter().map(|f| f.file.as_str()).collect::<Vec<_>>(), ["Demo.swift"]);
 }
+
+#[doc = "[SCAN-30]"]
+#[test]
+fn commit_lookup_needs_git_but_not_a_first_commit() {
+    let d = scratch("blame-no-git");
+    write(&d, "spec17.json", "{}");
+    write(&d, "SPEC.md", "- **AAA-01** MUST — one.\n");
+    assert!(Analysis::load(Some(&d)).unwrap().blame_commits().is_err(), "outside git: not checked");
+    git_in(&d, &["init", "-q"]);
+    assert!(Analysis::load(Some(&d)).unwrap().blame_commits().unwrap().is_empty(), "no commit yet: nothing to attribute");
+}
+
+#[doc = "[GRAPH-07]"]
+#[test]
+fn uncovered_infra_paths_match_below_any_source_folder() {
+    let d = scratch("uncovered-infra");
+    write(&d, "spec17.json", r#"{"tests":["tests"],"src":["src","src/ui"],"ext":["swift"],"infra_paths":["ui/"]}"#);
+    write(&d, "SPEC.md", "- DEM-01 MUST — a.\n");
+    write(&d, "src/Demo.swift", "\n\n\n\n");
+    index(&d, true);
+    Connection::open(d.join(".codegraph/codegraph.db")).unwrap().execute_batch("
+        insert into nodes values ('b1','struct','Btn','Btn','src/ui/controls/Btn.swift',1,3,'internal');").unwrap();
+    stamp(&d, "src/Demo.swift");
+    let u = Analysis::load(Some(&d)).unwrap().uncovered("", 5, 1).unwrap().unwrap();
+    assert_eq!((u.files.iter().map(|f| f.file.as_str()).collect::<Vec<_>>(), u.skipped.infra), (vec!["src/Demo.swift"], 1));
+}

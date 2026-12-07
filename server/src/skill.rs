@@ -96,16 +96,18 @@ fn replace_file(f: &Path, text: &str) -> std::io::Result<()> {
         Err(_) if std::fs::symlink_metadata(f).is_ok() => return Err(std::io::Error::other("a symlink to nothing, left untouched")),
         Err(_) => f.to_path_buf(),
     };
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let mut tmp = target.clone().into_os_string();
-    tmp.push(format!(".{}.tmp", std::process::id()));
+    tmp.push(format!(".{}.{}.tmp", std::process::id(), SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
     let tmp = PathBuf::from(tmp);
-    let write = || {
-        let mut t = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+    // exclusive: an existing file or symlink there is neither followed nor, on failure, removed
+    let mut t = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+    let mut write = || {
         if let Ok(m) = std::fs::metadata(&target) {
             t.set_permissions(m.permissions())?; // before the content: it may hold tokens
         }
         t.write_all(text.as_bytes())?;
-        drop(t);
+        t.sync_all()?;
         std::fs::rename(&tmp, &target)
     };
     write().inspect_err(|_| { let _ = std::fs::remove_file(&tmp); })

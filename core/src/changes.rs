@@ -645,7 +645,8 @@ impl Analysis {
     /// committed yet, or in a file git does not know, is left out: it has no commit to review.
     pub fn blame_commits(&self) -> Result<IndexMap<String, Commit>, String> {
         if !self.p.has_head() {
-            return Ok(IndexMap::new());
+            // no first commit yet: nothing to attribute; outside git: an error, so it reads as not checked
+            return self.p.git(&["rev-parse", "--git-dir"]).map(|_| IndexMap::new());
         }
         let mut by_file: IndexMap<&str, Vec<&crate::scan::Spec>> = IndexMap::new();
         for s in self.s.values().filter(|s| s.mark != "ref") {

@@ -145,7 +145,6 @@ impl Analysis {
             nodes.extend(g.nodes_under(d)?.into_iter().filter(|n| !self.p.ignored(&n.file) && seen.insert(n.id.clone())));
         }
         let app = if dirs.len() == 1 { dirs[0].as_str() } else { "" };
-        let below = |file: &str| dirs.iter().filter_map(|d| file.strip_prefix(d.as_str())).min_by_key(|r| r.len()).map(str::to_owned).unwrap_or_else(|| file.to_owned());
         let by_id: HashMap<&str, &crate::codegraph::Node> = nodes.iter().map(|n| (n.id.as_str(), n)).collect();
         // the top-level declaration a node lives in
         let unit_of = |id: &str| by_id.get(id).filter(|n| !matches!(n.kind.as_str(), "file" | "import")).map(|n| (n.file.clone(), n.qualified.split("::").next().unwrap_or("").to_string()));
@@ -187,10 +186,10 @@ impl Analysis {
         let mut skipped = Skipped { covered: 0, shared: 0, infra: 0, small: 0 };
         let mut out: Vec<&Unit> = vec![];
         for (k, u) in &units {
-            let rel = below(&u.file);
             if covered.contains(k) || used_by_cited.contains(k) || tested.contains(&u.name) {
                 skipped.covered += 1;
-            } else if infra.iter().any(|p| rel.starts_with(p.as_str())) {
+            } else if infra.iter().any(|p| dirs.iter().filter_map(|d| u.file.strip_prefix(d.as_str())).any(|rel| rel.starts_with(p.as_str()))) {
+                // checked below every source folder the file is under: nested folders give several
                 skipped.infra += 1;
             } else if fan.get(k).map_or(0, HashSet::len) >= fanin {
                 skipped.shared += 1;
