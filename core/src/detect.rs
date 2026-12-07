@@ -219,7 +219,12 @@ impl Ignore {
         let want = module.trim_matches('/');
         let line = format!("/{want}/");
         let file = root.join(".spec17ignore");
-        let mut text = std::fs::read_to_string(&file).unwrap_or_default();
+        // only a missing file is empty: anything else unreadable must not be overwritten
+        let mut text = match std::fs::read_to_string(&file) {
+            Ok(t) => t,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(e) => return Err(format!(".spec17ignore: {e}; left untouched")),
+        };
         let is_hidden = Self::hidden_modules(root).iter().any(|m| m == want);
         if hidden {
             if want == "." || want.contains(['*', '?', '[', '\\', '\n']) || !listed() {
@@ -262,7 +267,7 @@ fn wanted(e: &DirEntry, allow: &[PathBuf]) -> bool {
 pub fn walk(dir: &Path, allow: &[PathBuf], ignore: &Ignore) -> Vec<PathBuf> {
     let base = allow.first().and_then(|root| dir.canonicalize().ok()?.strip_prefix(root).ok().map(Path::to_path_buf));
     let hides = |e: &DirEntry| {
-        base.as_ref().is_some_and(|base| e.path().strip_prefix(dir).is_ok_and(|r| ignore.hides(&base.join(r).to_string_lossy().replace('\\', "/"))))
+        base.as_ref().is_some_and(|base| e.path().strip_prefix(dir).is_ok_and(|r| ignore.hides(&slash(&base.join(r).to_string_lossy()))))
     };
     let mut v: Vec<PathBuf> = WalkDir::new(dir).follow_links(true).into_iter().filter_entry(|e| wanted(e, allow) && !hides(e)).filter_map(Result::ok).filter(|e| e.file_type().is_file()).map(DirEntry::into_path).collect();
     v.sort();
@@ -313,9 +318,14 @@ pub fn spec_paths(root: &Path, allow: &[PathBuf], ignore: &Ignore) -> Vec<String
     let holds = dirs.iter().any(|d| d.1) || files.iter().any(|f| has_requirement(&root.join(f)));
     let mut v: Vec<String> = dirs.into_iter().map(|d| d.0).chain(files).collect();
     if !holds {
-        v.extend(walk(root, allow, ignore).iter().filter(|f| is_md(f) && has_requirement(f)).filter_map(|f| f.strip_prefix(root).ok()).map(|f| f.to_string_lossy().replace('\\', "/")));
+        v.extend(walk(root, allow, ignore).iter().filter(|f| is_md(f) && has_requirement(f)).filter_map(|f| f.strip_prefix(root).ok()).map(|f| slash(&f.to_string_lossy())));
     }
     v
+}
+
+/// A path with `/` separators: only Windows uses `\\` as one, elsewhere it is part of a name.
+pub fn slash(p: &str) -> String {
+    if cfg!(windows) { p.replace('\\', "/") } else { p.to_string() }
 }
 
 /// Every place `spec_paths` may pick, found without reading a file: the dedicated spec folders, existing generic doc folders and
@@ -329,7 +339,7 @@ pub fn spec_places(root: &Path, allow: &[PathBuf], ignore: &Ignore) -> Vec<Strin
     v.extend(GENERIC.iter().filter(|g| root.join(g).is_dir() && confined(root, g, allow)).map(|g| g.to_string()));
     v.extend(files);
     if fallback {
-        v.extend(walk(root, allow, ignore).iter().filter(|f| is_md(f)).filter_map(|f| f.strip_prefix(root).ok()).map(|f| f.to_string_lossy().replace('\\', "/")));
+        v.extend(walk(root, allow, ignore).iter().filter(|f| is_md(f)).filter_map(|f| f.strip_prefix(root).ok()).map(|f| slash(&f.to_string_lossy())));
     } else if v.is_empty() && root.join("specs").is_dir() {
         v.push("specs".to_string());
     }

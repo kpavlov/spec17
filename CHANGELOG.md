@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.10.0
+
+### Changed
+
+- Faster `report` with a CodeGraph index, and faster commit history.
+- `uncovered` checks every source folder, not only the first; with several, paths are relative to the repo root.
+
+### Fixed
+
+- `changes`, `diff` and the commit lookup work from a subfolder, with non-ASCII or quoted file names and with custom git diff prefixes.
+- A repo with no commits no longer fails `changes`, `diff` or `history`.
+- An untracked symlink that points outside the repo is no longer read by `changes` or `diff`.
+- An uncommitted spec no longer fails the requirement commit lookup.
+- Hiding a module no longer overwrites a `.spec17ignore` that cannot be read.
+- `.mcp.json` is replaced as a whole, so a failed write keeps the old file; its permissions, group and ACL are kept.
+- `install` and `uninstall` with nothing to change succeed in a folder you cannot write.
+- `changes` and `history` keep spec files whose names git quotes (quotes, tabs, backslashes) or that contain `[`, and files deleted along with the last spec.
+- `uncovered` skips ignored files and folders that only look like a source folder, and accepts a source folder written with a trailing `/` or a leading `./`.
+- Commit lookup works in SHA-256 repos.
+- `install` keeps other entries when two run at once and leaves a dangling `.mcp.json` symlink alone.
+- `diff` without a path no longer rescans the repo or rereads every untracked file for each changed spec file.
+- Dashboard: list more than 5,000 requirements; link every supported ID shape; no links inside a link or its address; refresh on staging, commits and, in MCP Apps hosts, wording changes.
+
 ## 0.9.0
 
 ### Added

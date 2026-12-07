@@ -2,6 +2,11 @@
 // Requirement IDs (ABC-12) become <a data-id> so the viewer can open their trace.
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
+// (WEB-81) the ID shapes and the look-alikes of core/resources/spec_format.toml
+export const ID = String.raw`\b[A-Z][A-Z0-9]{1,9}[-_]\d{1,5}(?:\.\d{1,4})*\b`;
+export const NOT_ID = /^(?:UTF-\d{1,2}|UCS-\d|ISO-\d{3,5}|IEC-\d{3,5}|SHA-\d{1,3}|RFC-\d{3,4}|TLS-1\.\d|SSL-\d(?:\.\d)?|HTTP-[123](?:\.\d)?|CVE-\d{4}|CWE-\d{1,4}|PEP-\d{1,4}|JSR-\d{2,3}|JEP-\d{3}|ECMA-\d{3}|IEEE-\d{3,4}|COVID-19)$/;
+const TAG_OR_ID = new RegExp(String.raw`(<a\b[^>]*>.*?<\/a>|<[^>]+>)|(${ID})`, "g");
+
 /** One line of markdown as HTML: code spans, bold, italic, strike, links and requirement-ID links. */
 export function inline(s: string): string {
   const codes: string[] = [];
@@ -12,7 +17,7 @@ export function inline(s: string): string {
     .replace(/(^|[^*\w])\*([^*\s][^*]*?)\*(?!\w)/g, "$1<em>$2</em>")
     .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
   // IDs (the core's shape) outside tags and links: not inside an address, and no link inside a link
-  t = t.replace(/(<a\b[^>]*>.*?<\/a>|<[^>]+>)|\b([A-Z]{2,5}-\d{1,4})\b/g, (m, tag, id) => (tag ? m : `<a class="id" href="/requirements/${id}" data-id="${id}">${id}</a>`));
+  t = t.replace(TAG_OR_ID, (m, tag, id) => (tag || NOT_ID.test(id) ? m : `<a class="id" href="/requirements/${id}" data-id="${id}">${id}</a>`));
   // RFC 2119 level, swapped for a LevelPill by levelPills.ts; skips tags so hrefs stay intact
   t = t.replace(/(<[^>]+>)|\b(MUST|SHALL|SHOULD|MAY)\b/g, (m, tag, w) => (tag ? m : `<span class="rfc" data-level="${w}">${w}</span>`));
   return t.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${codes[+i]}</code>`);
