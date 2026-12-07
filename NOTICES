@@ -247,7 +247,7 @@ limitations under the License.
 * serde_core 1.0.229 (MIT OR Apache-2.0) https://github.com/serde-rs/serde
 * serde_derive 1.0.229 (MIT OR Apache-2.0) https://github.com/serde-rs/serde
 * serde_derive_internals 0.30.0 (MIT OR Apache-2.0) https://github.com/serde-rs/serde
-* serde_json 1.0.154 (MIT OR Apache-2.0) https://github.com/serde-rs/json
+* serde_json 1.0.157 (MIT OR Apache-2.0) https://github.com/serde-rs/json
 * serde_path_to_error 0.1.20 (MIT OR Apache-2.0) https://github.com/dtolnay/path-to-error
 * syn 2.0.119 (MIT OR Apache-2.0) https://github.com/dtolnay/syn
 * syn 3.0.10 (MIT OR Apache-2.0) https://github.com/dtolnay/syn
@@ -290,7 +290,7 @@ DEALINGS IN THE SOFTWARE.
 * ignore 0.4.35 (Unlicense OR MIT) https://github.com/BurntSushi/ripgrep/tree/master/crates/ignore
 * jiff 1.1.0 (Unlicense OR MIT) https://github.com/BurntSushi/jiff
 * jiff-core 1.1.0 (Unlicense OR MIT) https://github.com/BurntSushi/jiff
-* memchr 2.8.3 (Unlicense OR MIT) https://github.com/BurntSushi/memchr
+* memchr 2.8.4 (Unlicense OR MIT) https://github.com/BurntSushi/memchr
 * same-file 1.0.6 (Unlicense/MIT) https://github.com/BurntSushi/same-file
 * walkdir 2.5.1 (Unlicense/MIT) https://github.com/BurntSushi/walkdir
 * winapi-util 0.1.11 (Unlicense OR MIT) https://github.com/BurntSushi/winapi-util
@@ -306,7 +306,7 @@ You may use this code under the terms of either license.
 * ignore 0.4.35 (Unlicense OR MIT) https://github.com/BurntSushi/ripgrep/tree/master/crates/ignore
 * jiff 1.1.0 (Unlicense OR MIT) https://github.com/BurntSushi/jiff
 * jiff-core 1.1.0 (Unlicense OR MIT) https://github.com/BurntSushi/jiff
-* memchr 2.8.3 (Unlicense OR MIT) https://github.com/BurntSushi/memchr
+* memchr 2.8.4 (Unlicense OR MIT) https://github.com/BurntSushi/memchr
 * walkdir 2.5.1 (Unlicense/MIT) https://github.com/BurntSushi/walkdir
 
 The MIT License (MIT)
@@ -338,7 +338,7 @@ THE SOFTWARE.
 * ignore 0.4.35 (Unlicense OR MIT) https://github.com/BurntSushi/ripgrep/tree/master/crates/ignore
 * jiff 1.1.0 (Unlicense OR MIT) https://github.com/BurntSushi/jiff
 * jiff-core 1.1.0 (Unlicense OR MIT) https://github.com/BurntSushi/jiff
-* memchr 2.8.3 (Unlicense OR MIT) https://github.com/BurntSushi/memchr
+* memchr 2.8.4 (Unlicense OR MIT) https://github.com/BurntSushi/memchr
 * same-file 1.0.6 (Unlicense/MIT) https://github.com/BurntSushi/same-file
 * walkdir 2.5.1 (Unlicense/MIT) https://github.com/BurntSushi/walkdir
 * winapi-util 0.1.11 (Unlicense OR MIT) https://github.com/BurntSushi/winapi-util
@@ -845,7 +845,7 @@ Apache License
 * atomic-waker 1.1.2 (Apache-2.0 OR MIT) https://github.com/smol-rs/atomic-waker
 * base64 0.23.1 (MIT OR Apache-2.0) https://github.com/marshallpierce/rust-base64
 * bitflags 2.13.2 (MIT OR Apache-2.0) https://github.com/bitflags/bitflags
-* block-buffer 0.12.1 (MIT OR Apache-2.0) https://github.com/RustCrypto/utils
+* block-buffer 0.12.2 (MIT OR Apache-2.0) https://github.com/RustCrypto/utils
 * bstr 1.14.0 (MIT OR Apache-2.0) https://github.com/BurntSushi/bstr
 * cfg-if 1.0.5 (MIT OR Apache-2.0) https://github.com/rust-lang/cfg-if
 * chacha20 0.10.2 (MIT OR Apache-2.0) https://github.com/RustCrypto/stream-ciphers
@@ -881,7 +881,7 @@ Apache License
 * regex-automata 0.4.19 (MIT OR Apache-2.0) https://github.com/rust-lang/regex
 * regex-syntax 0.8.12 (MIT OR Apache-2.0) https://github.com/rust-lang/regex
 * sha2 0.11.3 (MIT OR Apache-2.0) https://github.com/RustCrypto/hashes
-* signal-hook-registry 1.4.8 (MIT OR Apache-2.0) https://github.com/vorner/signal-hook
+* signal-hook-registry 1.4.9 (MIT OR Apache-2.0) https://github.com/vorner/signal-hook
 * smallvec 1.16.6 (MIT OR Apache-2.0) https://github.com/smallvec/smallvec
 * socket2 0.6.5 (MIT OR Apache-2.0) https://github.com/rust-lang/socket2
 * sse-stream 0.2.6 (MIT OR Apache-2.0) https://github.com/4t145/sse-stream/
@@ -1142,12 +1142,12 @@ SOFTWARE.
 * serde_core 1.0.229 (MIT OR Apache-2.0) https://github.com/serde-rs/serde
 * serde_derive 1.0.229 (MIT OR Apache-2.0) https://github.com/serde-rs/serde
 * serde_derive_internals 0.30.0 (MIT OR Apache-2.0) https://github.com/serde-rs/serde
-* serde_json 1.0.154 (MIT OR Apache-2.0) https://github.com/serde-rs/json
+* serde_json 1.0.157 (MIT OR Apache-2.0) https://github.com/serde-rs/json
 * serde_path_to_error 0.1.20 (MIT OR Apache-2.0) https://github.com/dtolnay/path-to-error
 * serde_urlencoded 0.7.1 (MIT/Apache-2.0) https://github.com/nox/serde_urlencoded
 * syn 2.0.119 (MIT OR Apache-2.0) https://github.com/dtolnay/syn
 * syn 3.0.10 (MIT OR Apache-2.0) https://github.com/dtolnay/syn
-* sync_wrapper 1.0.2 (Apache-2.0) https://github.com/Actyx/sync_wrapper
+* sync_wrapper 1.0.3 (Apache-2.0) https://github.com/Actyx/sync_wrapper
 * thiserror 2.0.21 (MIT OR Apache-2.0) https://github.com/dtolnay/thiserror
 * thiserror-impl 2.0.21 (MIT OR Apache-2.0) https://github.com/dtolnay/thiserror
 * unicode-ident 1.0.27 ((MIT OR Apache-2.0) AND Unicode-3.0) https://github.com/dtolnay/unicode-ident
@@ -1506,7 +1506,7 @@ DEALINGS IN THE SOFTWARE.
 
 ------------------------------------------------------------------------------
 
-* block-buffer 0.12.1 (MIT OR Apache-2.0) https://github.com/RustCrypto/utils
+* block-buffer 0.12.2 (MIT OR Apache-2.0) https://github.com/RustCrypto/utils
 
 Copyright (c) 2018-2025 The RustCrypto Project Developers
 
@@ -2536,7 +2536,7 @@ DEALINGS IN THE SOFTWARE.
 
 ------------------------------------------------------------------------------
 
-* getrandom 0.4.3 (MIT OR Apache-2.0) https://github.com/rust-random/getrandom
+* getrandom 0.4.4 (MIT OR Apache-2.0) https://github.com/rust-random/getrandom
 
 Apache License
                         Version 2.0, January 2004
@@ -2742,7 +2742,7 @@ limitations under the License.
 
 ------------------------------------------------------------------------------
 
-* getrandom 0.4.3 (MIT OR Apache-2.0) https://github.com/rust-random/getrandom
+* getrandom 0.4.4 (MIT OR Apache-2.0) https://github.com/rust-random/getrandom
 
 Copyright (c) 2018-2026 The rust-random Project Developers
 Copyright (c) 2014 The Rust Project Developers
@@ -4990,7 +4990,7 @@ DEALINGS IN THE SOFTWARE.
 
 ------------------------------------------------------------------------------
 
-* signal-hook-registry 1.4.8 (MIT OR Apache-2.0) https://github.com/vorner/signal-hook
+* signal-hook-registry 1.4.9 (MIT OR Apache-2.0) https://github.com/vorner/signal-hook
 
 Copyright (c) 2017 tokio-jsonrpc developers
 
