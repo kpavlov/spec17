@@ -17,7 +17,7 @@
 - `.mcp.json` is replaced as a whole, so a failed write keeps the old file; its permissions, group and ACL are kept.
 - `install` and `uninstall` with nothing to change succeed in a folder you cannot write.
 - `changes` and `history` keep spec files whose names git quotes (quotes, tabs, backslashes) or that contain `[`, and files deleted along with the last spec.
-- `uncovered` skips ignored files and folders that only look like a source folder, and accepts a source folder written with a trailing `/`.
+- `uncovered` skips ignored files and folders that only look like a source folder, and accepts a source folder written with a trailing `/` or a leading `./`.
 - Commit lookup works in SHA-256 repos.
 - `install` keeps other entries when two run at once and leaves a dangling `.mcp.json` symlink alone.
 - `diff` without a path no longer rescans the repo or rereads every untracked file for each changed spec file.

@@ -32,6 +32,9 @@ pub fn install(dir: &Path) -> Result<PathBuf, String> {
     for &(path, text) in FILES.iter().chain([&GITIGNORE]) {
         let f = d.join(path);
         let parent = f.parent().unwrap_or(&d);
+        if std::fs::read(&f).is_ok_and(|b| b == text.as_bytes()) {
+            continue; // unchanged: no write, so a no-op install works in a folder you cannot write
+        }
         std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
         std::fs::write(&f, text).map_err(|e| format!("{}: {e}", f.display()))?;
     }
@@ -748,10 +751,14 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let d = tmp("readonly");
         add_mcp(&d, 1234).unwrap();
-        std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o555)).unwrap();
-        let (same, absent) = (add_mcp(&d, 1234), remove_codegraph(&d));
-        std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o755)).unwrap();
+        install(&d).unwrap();
+        let paths: Vec<String> = ["", "spec17", "spec17/references"].map(String::from).into_iter().chain(FILES.iter().chain([&GITIGNORE]).map(|(p, _)| format!("spec17/{p}"))).collect();
+        let ro = |mode| paths.iter().for_each(|p| std::fs::set_permissions(d.join(p), std::fs::Permissions::from_mode(mode)).unwrap());
+        ro(0o555);
+        let (same, absent, skill) = (add_mcp(&d, 1234), remove_codegraph(&d), install(&d));
+        ro(0o755);
         assert!(matches!(same.unwrap().1, McpChange::Unchanged) && matches!(absent.unwrap().1, McpChange::Absent));
+        skill.unwrap();
     }
 
     #[doc = "[SETUP-16]"]

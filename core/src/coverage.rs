@@ -138,9 +138,9 @@ impl Analysis {
     pub fn uncovered(&self, only: &str, fanin: usize, min_lines: i64) -> Result<Option<Uncovered>, GraphError> {
         let Some(g) = &self.graph else { return Ok(None) };
         // (GRAPH-07) every source folder; with one, paths are shown relative to it
-        let mut dirs: Vec<String> = if self.p.cfg.src.is_empty() { vec![String::new()] } else { self.p.cfg.src.iter().map(|d| match d.trim_end_matches('/') { "" | "." => String::new(), d => format!("{d}/") }).collect() };
+        let mut dirs: Vec<String> = if self.p.cfg.src.is_empty() { vec![String::new()] } else { self.p.cfg.src.iter().map(|d| match d.trim_end_matches('/').trim_start_matches("./") { "" | "." => String::new(), d => format!("{d}/") }).collect() };
         let mut seen = HashSet::new();
-        dirs.retain(|d| seen.insert(d.clone())); // `src` and `src/` are one folder
+        dirs.retain(|d| seen.insert(d.clone())); // `src`, `src/` and `./src` are one folder
         let mut seen = HashSet::new();
         let mut nodes = vec![];
         for d in &dirs {
