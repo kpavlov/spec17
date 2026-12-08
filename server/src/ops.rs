@@ -4,6 +4,8 @@ use serde_json::{Value, json};
 use spec17_core::{Analysis, ChangeOpts, StatusOpts};
 use std::path::{Path, PathBuf};
 
+pub use spec17_core::approvals::Gate;
+
 /// Why a tool call failed. `NoIndex` is "not checked" (no CodeGraph index: the user decides about indexing), which a resource shows as content.
 #[derive(Debug)]
 pub enum ToolError {
@@ -41,7 +43,7 @@ pub struct Tool {
 impl Tool {
     // (API-18) New tools default to not read-only until reviewed.
     pub fn read_only(&self) -> bool {
-        matches!(self.name, "report" | "status" | "changes" | "diff" | "history" | "commits" | "blame" | "trace" | "search_tests" | "search_requirements" | "search_modules" | "overlap" | "uncovered" | "file" | "source" | "doctor" | "install_status" | "dashboard")
+        matches!(self.name, "report" | "status" | "changes" | "diff" | "history" | "commits" | "blame" | "trace" | "reviews" | "search_tests" | "search_requirements" | "search_modules" | "overlap" | "uncovered" | "file" | "source" | "doctor" | "install_status" | "dashboard")
     }
 }
 
@@ -69,6 +71,9 @@ fn tool_list() -> Vec<Tool> {
         "done": {"type": "boolean", "description": "check-marked requirements, each with its evidence verdict"},
         "unproven": {"type": "boolean", "description": "check-marked requirements with no test or no link to code"},
         "issues": {"type": "boolean", "description": "requirements with a spec issue"},
+        "approval": {"type": "array", "items": {"type": "string", "enum": ["approved", "changed", "rejected", "unapproved", "signed", "commented"]}, "description": "only requirements with one of these approval values (from .spec17/reviews; without records all are unapproved): a state, signed (the deciding record is signed, verified or not: see signature), or commented (has comments)"},
+        "signature": {"type": "array", "items": {"type": "string", "enum": ["verified", "unverified", "unsigned", "invalid"]}, "description": "only requirements whose deciding approval record has one of these signature statuses (verified: signed by a key in git's gpg.ssh.allowedSignersFile)"},
+        "verify": {"type": "boolean", "description": "list rejected or changed requirements and approvals without a verified signature; omit requirements with no decision"},
         "effort": {"type": "string", "enum": ["low", "medium", "high"], "description": "evidence per listed line"},
         "limit": {"type": "integer", "description": "max listed lines (default 200)"}
     });
@@ -91,6 +96,7 @@ fn tool_list() -> Vec<Tool> {
         Tool { name: "commits", description: "For each requirement, the newest commit that touched its lines (sha, short, author, date, subject), by git blame of its spec file: who last changed the specification and when; a requirement with an uncommitted line has none. When the text was last changed, not whether anyone reviewed it. Needs git.", schema: obj(json!({})), ui: false },
         Tool { name: "blame", description: "Who last changed the given lines of a scanned spec, test or source file: for each line the commit (sha, short, author, date, subject), by git blame; a line not committed yet has none. For a test pass the line of its tag or name, as `trace` and `spec17://tests` list it. Needs git.", schema: merge(obj(json!({"path": {"type": "string", "description": "repo-relative path of a scanned file, e.g. core/tests/core.rs"}, "lines": {"type": "array", "items": {"type": "integer"}, "description": "1-based line numbers"}})), json!({"required": ["path", "lines"]})), ui: false },
         Tool { name: "trace", description: "One requirement in depth: spec text, tests tagged with it, source citations with their declaration, related code. Evidence, not truth.", schema: required(obj(json!({"id": {"type": "string", "description": "requirement ID, e.g. DOC-25"}})), "id"), ui: false },
+        Tool { name: "reviews", description: "The recorded reviews (approve, reject, unapprove, comment) of one requirement, or of every requirement without id, oldest first, each with who, how, when, note, signature, whether it was made on the current wording, and the level and text it was made on. To collect open questions: decision=comment current=true. Records, not proof: anyone with a shell can write one.", schema: obj(json!({"id": {"type": "string", "description": "requirement ID, e.g. DOC-25; omit for every review in the repo"}, "decision": {"type": "array", "items": {"type": "string", "enum": ["approve", "reject", "unapprove", "comment"]}, "description": "only reviews of one of these decisions (array or comma-separated)"}, "current": {"type": "boolean", "description": "only reviews made on the wording the requirement has now"}})), ui: false },
         Tool { name: "search_tests", description: "Search detected tests, including untagged tests. Detected, not run; results do not say tests pass.", schema: obj(json!({"module": {"type": "string", "description": "exact module path"}, "state": {"type": "string", "enum": ["all", "tagged", "untagged"]}, "query": {"type": "string", "description": "case-insensitive text in file, test name or requirement IDs"}, "requirement_id": {"type": "string", "description": "exact requirement ID tagged on the test (case-insensitive)"}, "changed": {"type": "boolean", "description": "only files changed against HEAD"}})), ui: false },
         Tool { name: "search_requirements", description: "Find requirements tagged in a test file or on detected tests at or near the given lines. Tags are evidence, not proof of coverage or passing tests.", schema: required(obj(json!({
             "test_file": {"type": "string", "minLength": 1, "description": "exact repo-relative path of a scanned test file"},
@@ -108,6 +114,7 @@ fn tool_list() -> Vec<Tool> {
         Tool { name: "install", description: "WRITES FILES: install the spec17 skill and HTTP MCP in this repo (global=true: home directory). Use only=skill or only=mcp to install one component. With only=mcp, transport=stdio installs spec17-stdio independently. With server=codegraph, add only the CodeGraph entry to the repo and keep any existing entry.", schema: obj(json!({"server": {"type": "string", "enum": ["spec17", "codegraph"]}, "global": {"type": "boolean"}, "only": {"type": "string", "enum": ["skill", "mcp"]}, "transport": {"type": "string", "enum": ["http", "stdio"], "description": "requires only=mcp (default: http)"}, "port": {"type": "integer", "minimum": 1, "maximum": 65535, "description": "HTTP MCP port (default: the port this server runs on)"}})), ui: false },
         Tool { name: "uninstall", description: "WRITES FILES: remove the spec17 skill and HTTP MCP in this repo. Use only=skill or only=mcp to remove one component. With only=mcp, transport=stdio removes spec17-stdio independently. With global=true, remove the global skill by default or the selected entry in ~/.mcp.json with only=mcp. Set server=codegraph to remove the CodeGraph entry in the repo.", schema: obj(json!({"server": {"type": "string", "enum": ["spec17", "codegraph"]}, "global": {"type": "boolean"}, "only": {"type": "string", "enum": ["skill", "mcp"]}, "transport": {"type": "string", "enum": ["http", "stdio"], "description": "requires only=mcp (default: http)"}})), ui: false },
         Tool { name: "module", description: "WRITES FILES: set a module hidden (true) or shown (false) by adding or removing its folder line in <repo>/.spec17ignore (gitignore syntax), keeping every other line. To hide, path is a module listed by spec17://modules; to show, one of its `hidden`. Only when the user asked for it.", schema: merge(obj(json!({"path": {"type": "string", "description": "module path, e.g. server"}, "hidden": {"type": "boolean", "description": "true: leave the module out of every scan; false: list it again"}})), json!({"required": ["path", "hidden"]})), ui: false },
+        Tool { name: "review", description: "WRITES FILES: record a review of requirements in .spec17/reviews: approve, reject (the wording is not accepted: withdraws an approval or turns down a proposal) unapprove (withdraw an approval or a rejection: back to unapproved, as if never decided; only for an approved, changed or rejected requirement) or comment (a question or a proposed change; needs a note, changes no state). Approve, reject and unapprove only on the user's explicit request; to question or propose a change to an approved or rejected requirement, comment instead of editing it. Over MCP the record is unsigned and labelled via mcp: a record of a review, not proof that a human made it or that anything is implemented. `sign` is for the dashboard and the CLI's `--sign`.", schema: required(obj(json!({"ids": {"type": "array", "items": {"type": "string"}, "description": "requirement IDs, e.g. DOC-25"}, "expected_digest": {"type": "string", "description": "for one explicit ID: reject if its current wording differs from this trace digest"}, "decision": {"type": "string", "enum": ["approve", "reject", "unapprove", "comment"]}, "changed": {"type": "boolean", "description": "approve only: every unapproved or changed requirement"}, "note": {"type": "string", "description": "why, kept in the record; required for a comment"}, "sign": {"type": "boolean", "description": "sign with git user.signingkey (dashboard and CLI only; refused over agent MCP)"}})), "decision"), ui: false },
         Tool { name: "dashboard", description: "URL of the spec17 web dashboard served by this process; in an MCP Apps host this tool opens the dashboard. view (optional) picks the page: a tab, or a tab with its selection and filters, e.g. modules, changes, requirements/DOC-25, requirements?changed=1, tests?module=core&state=untagged, requirements?view=docs&file=04-documents.md, settings.", schema: obj(json!({"view": {"type": "string", "description": "tab or route to open, e.g. requirements/DOC-25?state=none (default: the dashboard)"}})), ui: true },
     ]
 }
@@ -122,9 +129,17 @@ fn change_opts(args: &Value) -> ChangeOpts {
 
 /// `changed_kind`: an array, or one comma-separated string.
 fn kinds_arg(args: &Value) -> Result<Vec<String>, String> {
-    let v = &args["changed_kind"];
-    let names: Vec<String> = match v { Value::Array(a) => a.iter().filter_map(Value::as_str).map(str::to_owned).collect(), Value::String(s) => vec![s.clone()], _ => vec![] };
-    spec17_core::changes::kinds(&names)
+    spec17_core::changes::kinds(&names_arg(args, "changed_kind"))
+}
+
+/// An array of strings, or one comma-separated string.
+fn names_arg(args: &Value, key: &str) -> Vec<String> {
+    match &args[key] { Value::Array(a) => a.iter().filter_map(Value::as_str).map(str::to_owned).collect(), Value::String(s) => vec![s.clone()], _ => vec![] }
+}
+
+/// `names_arg`, each entry split at commas and lowercased: `approval=changed,rejected`.
+fn list_arg(args: &Value, key: &str) -> Vec<String> {
+    names_arg(args, key).iter().flat_map(|s| s.split(',')).map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty()).collect()
 }
 
 /// The install tools: they write the skill and `.mcp.json`, so they never run an analysis.
@@ -200,7 +215,30 @@ fn txt<'a>(args: &'a Value, k: &str) -> &'a str {
 
 // (API-01)
 /// Run one tool against the repo at `root` (or the nearest ancestor of the cwd with a specs folder). Blocking.
+/// `review` is refused here: its record says which interface wrote it, see `call_as`.
 pub fn call(root: Option<&Path>, name: &str, args: &Value, dashboard: &str, mcp_port: u16) -> Result<(String, Value), ToolError> {
+    run(None, root, name, args, dashboard, mcp_port)
+}
+
+// (API-28)
+/// `call` for a caller that says which interface it is; the only way to run `review`.
+pub fn call_as(gate: &Gate, root: Option<&Path>, name: &str, args: &Value, dashboard: &str, mcp_port: u16) -> Result<(String, Value), ToolError> {
+    run(Some(gate), root, name, args, dashboard, mcp_port)
+}
+
+/// The arguments of `review`: (ids, changed, decision, note).
+fn review_args(args: &Value) -> Result<(Vec<String>, bool, &str, &str), String> {
+    let ids = match args.get("ids") {
+        None | Some(Value::Null) => vec![],
+        Some(v) => v.as_array().and_then(|a| a.iter().map(|i| i.as_str().map(str::to_owned)).collect()).ok_or("ids must be an array of strings")?,
+    };
+    Ok((ids, args["changed"].as_bool().unwrap_or(false), args["decision"].as_str().ok_or("decision: approve, reject, unapprove or comment")?, txt(args, "note")))
+}
+
+fn run(gate: Option<&Gate>, root: Option<&Path>, name: &str, args: &Value, dashboard: &str, mcp_port: u16) -> Result<(String, Value), ToolError> {
+    if name == "review" && gate.is_none() {
+        return Err("review: refused without a Gate (a record says which interface wrote it)".into());
+    }
     if name == "dashboard" {
         if dashboard.is_empty() {
             return Ok(("The web dashboard is disabled.\n".into(), json!({"url": ""})));
@@ -245,6 +283,9 @@ pub fn call(root: Option<&Path>, name: &str, args: &Value, dashboard: &str, mcp_
                 done: args["done"].as_bool().unwrap_or(false),
                 unproven: args["unproven"].as_bool().unwrap_or(false),
                 issues: args["issues"].as_bool().unwrap_or(false),
+                approval: list_arg(args, "approval"),
+                signature: list_arg(args, "signature"),
+                verify: args["verify"].as_bool().unwrap_or(false),
                 effort: txt(args, "effort").to_string(),
             };
             let mut st = a.status(&o)?;
@@ -347,6 +388,21 @@ pub fn call(root: Option<&Path>, name: &str, args: &Value, dashboard: &str, mcp_
         "uncovered" => {
             let u = a.uncovered(txt(args, "path"), num(args, "fanin").unwrap_or(5).max(0) as usize, num(args, "min").unwrap_or(10)).map_err(|e| e.to_string())?.ok_or_else(|| ToolError::NoIndex(note(&a)))?;
             (u.text(), json!(u))
+        }
+        // (API-31)
+        "reviews" => {
+            let id = Some(txt(args, "id")).filter(|i| !i.is_empty());
+            let list = a.review_list(id, &list_arg(args, "decision"), args["current"].as_bool().unwrap_or(false))?;
+            // the trace history line, led by the ID when it is not one requirement's
+            let text: String = list.iter().map(|r| if id.is_some() { r.text() } else { format!("{}{}", r.id, r.text()) }).collect();
+            (if text.is_empty() { "no reviews\n".into() } else { text }, json!({"reviews": list}))
+        }
+        "review" => {
+            let gate = gate.ok_or("review: refused without a gate")?;
+            let (ids, changed, decision, note) = review_args(args)?;
+            let expected = args.get("expected_digest").map(|v| v.as_str().ok_or("expected_digest must be a string")).transpose()?;
+            let w = a.review_checked(&ids, changed, decision, gate, note, expected)?;
+            (w.text(), json!(w))
         }
         "module" => {
             let hidden = args["hidden"].as_bool().ok_or("hidden: true or false")?;
@@ -506,6 +562,11 @@ pub fn schema(name: &str) -> Option<Value> {
     }
     #[derive(schemars::JsonSchema)]
     #[allow(dead_code)]
+    struct Reviews {
+        reviews: Vec<spec17_core::approvals::Review>,
+    }
+    #[derive(schemars::JsonSchema)]
+    #[allow(dead_code)]
     struct Doctor {
         checks: Vec<crate::doctor::Check>,
         index_action: Option<String>,
@@ -521,6 +582,7 @@ pub fn schema(name: &str) -> Option<Value> {
         "status" => of::<Status>(),
         "changes" => of::<Changes>(),
         "trace" => of::<Trace>(),
+        "reviews" => of::<Reviews>(),
         "uncovered" => of::<Uncovered>(),
         "overlap" => of::<Overlap>(),
         "modules" | "search_modules" => of::<ModulesView>(),
@@ -537,6 +599,7 @@ pub fn schema(name: &str) -> Option<Value> {
         "install" => of::<Install>(),
         "module" => shape(json!({"path": {"type": "string"}, "hidden": {"type": "boolean"}}), &["path", "hidden"]),
         "dashboard" => shape(json!({"url": {"type": "string"}}), &["url"]),
+        "review" => shape(json!({"decision": {"type": "string"}, "file": {"type": "string"}, "at": {"type": "string"}, "by": {"type": "string"}, "via": {"type": "string"}, "signed": {"type": "boolean"}, "ids": strs()}), &["decision", "ids"]),
         _ => return None,
     })
 }
@@ -580,7 +643,7 @@ pub fn stamp(root: Option<&Path>) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     let git = git_dir(&p.root);
     let git = ["index", "HEAD", "logs/HEAD"].map(|f| git.join(f).to_string_lossy().into_owned());
-    let extra = ["spec17.json".to_string(), format!("{db}-wal"), format!("{db}-shm"), db];
+    let extra = ["spec17.json".to_string(), spec17_core::approvals::DIR.to_string(), format!("{db}-wal"), format!("{db}-shm"), db];
     for rel in p.files.iter().chain(p.spec_files()).chain(&extra).chain(&git) {
         if let Ok(m) = std::fs::metadata(p.root.join(rel)) {
             (rel, m.len(), m.modified().ok()).hash(&mut h);

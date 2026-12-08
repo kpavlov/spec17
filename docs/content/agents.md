@@ -43,7 +43,7 @@ Ask your assistant â€œWhich requirements in this project have no linked tests?â€
 
 ## Install the skill and an MCP entry
 
-`spec17 install` places the skill in `.agents/skills/spec17/` with a `.gitignore` and adds an HTTP entry to `.mcp.json`. It preserves other MCP entries and leaves invalid JSON files untouched. Use the dashboard's **Settings** to manage the skill and either transport separately in the project or your home directory.
+`spec17 install` places two skills, `spec17` (trace requirements to tests and code) and `spec17-requirements` (write and change requirements, prepare them for approval), in `.agents/skills/` with a `.gitignore` in each folder and adds an HTTP entry to `.mcp.json`. It preserves other MCP entries and leaves invalid JSON files untouched. Use the dashboard's **Settings** to manage the skill and either transport separately in the project or your home directory.
 
 | Command | Effect |
 | --- | --- |
@@ -58,19 +58,26 @@ If your client supports MCP Apps, ask it to call the `dashboard` tool. Pass a `v
 
 ## Load the skill over MCP
 
-Clients that support the [MCP Skills extension](https://modelcontextprotocol.io/extensions/skills/overview) can load the skill over either transport. The server exposes `skill://spec17/SKILL.md` and its references under `skill://spec17/references/`. These clients, such as Claude Code (`/spec17:spec17`), don't need a copy on disk, so `spec17 doctor` reports a missing one as information. For other clients, `spec17 install` writes the copy.
+Clients that support the [MCP Skills extension](https://modelcontextprotocol.io/extensions/skills/overview) can load the skill over either transport. The server exposes `skill://spec17/SKILL.md` and `skill://spec17-requirements/SKILL.md`, with their references under `skill://<name>/references/`. These clients, such as Claude Code (`/spec17:spec17`), don't need a copy on disk, so `spec17 doctor` reports a missing one as information. For other clients, `spec17 install` writes the copy.
 
 ## Tools
 
 | Task | Tools |
 | --- | --- |
-| Inspect requirements and tests | `report`, `status`, `trace`, `search_requirements`, `search_tests` |
+| Inspect requirements and tests | `report`, `status`, `trace`, `reviews`, `search_requirements`, `search_tests` |
 | Inspect Git changes | `changes`, `diff`, `history`, `commits`, `blame` |
 | Inspect code | `search_modules`, `file`, `source`, `overlap`, `uncovered` |
 | Check setup or open the dashboard | `doctor`, `install_status`, `dashboard` |
 | Change setup | `codegraph`, `install`, `uninstall`, `module` |
+| Record reviews | `review` |
 
-Only the tools under **Change setup** can write files. For terminal commands, see the [CLI reference](../usage/).
+Only the tools under **Change setup** and `review` can write files. `review` writes unsigned records labelled with the interface (below). For terminal commands, see the [CLI reference](../usage/).
+
+## Review over MCP
+
+`review` writes an unsigned record immediately with the MCP client's name and version. Ask the agent explicitly to `approve`, `reject` or `unapprove` named requirements. `unapprove` withdraws a decision and keeps it in history. For a review of one requirement, pass the `trace` digest as `expected_digest` to reject a write if the wording has changed. An agent can `comment` with a note to question existing wording or propose a change. For signing, use the CLI's `--sign` option or **Approve and sign** in the dashboard.
+
+Use `reviews` to read the wording pinned by each record. `reviews decision=comment current=true` keeps comments on the current wording. `status approval=commented` lists requirements with comments, and `status approval=signed` matches decisions with verified or unverified signatures. Use the `signature` filter for a specific signature status. Teams using signed reviews can set `verify=true` on `status` to list rejected or changed requirements and approvals without a verified signature. Use `approval=unapproved` to find requirements with no decision, including withdrawals.
 
 ## Resources
 

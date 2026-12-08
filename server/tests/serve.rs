@@ -2,6 +2,41 @@ use serde_json::{Value, json};
 use std::{path::Path, process::{Command, Stdio}, time::Duration};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
+#[cfg(unix)]
+#[doc = "[API-29]"]
+#[tokio::test]
+async fn a_pending_signature_does_not_publish_a_review() {
+    use std::{fs, os::unix::fs::PermissionsExt};
+
+    let root = std::env::temp_dir().join(format!("spec17-pending-signature-{}", std::process::id()));
+    fs::create_dir_all(root.join("specs")).unwrap();
+    fs::write(root.join("specs/01.md"), "- **DEM\x2D01** MUST — first.\n").unwrap();
+    let key = root.join("key");
+    fs::write(&key, "").unwrap();
+    for args in [&["init", "-q"][..], &["config", "user.email", "test@example.test"], &["config", "user.signingkey", key.to_str().unwrap()]] {
+        assert!(Command::new("git").current_dir(&root).args(args).status().unwrap().success());
+    }
+
+    let signer = root.join("ssh-keygen");
+    fs::write(&signer, "#!/bin/sh\nprintf 'signing\\n' >&2\nread proceed\nexit 1\n").unwrap();
+    fs::set_permissions(&signer, fs::Permissions::from_mode(0o700)).unwrap();
+    let mut paths = vec![root.clone()];
+    paths.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap()));
+    let mut child = tokio::process::Command::new(env!("CARGO_BIN_EXE_spec17"))
+        .env("PATH", std::env::join_paths(paths).unwrap())
+        .arg("--root").arg(&root).args(["approve", "DEM\x2D01", "--sign"])
+        .stdin(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true).spawn().unwrap();
+    let mut stderr = BufReader::new(child.stderr.take().unwrap()).lines();
+    let marker = tokio::time::timeout(Duration::from_secs(5), stderr.next_line()).await.unwrap().unwrap();
+    assert_eq!(marker.as_deref(), Some("signing"));
+    let reviews = root.join(".spec17/reviews");
+    assert!(!fs::read_dir(&reviews).unwrap().any(|e| e.unwrap().path().extension().is_some_and(|ext| ext == "json")));
+    drop(child.stdin.take());
+    assert!(!tokio::time::timeout(Duration::from_secs(5), child.wait()).await.unwrap().unwrap().success());
+    assert_eq!(fs::read_dir(reviews).unwrap().count(), 0);
+    fs::remove_dir_all(root).unwrap();
+}
+
 #[doc = "[API-22]"]
 #[doc = "[API-23]"]
 #[tokio::test]

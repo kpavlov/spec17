@@ -1,4 +1,5 @@
 //! spec17 core: deterministic spec-driven-development evidence. No CLI, HTTP or MCP here.
+pub mod approvals;
 pub mod changes;
 pub mod codegraph;
 pub mod config;

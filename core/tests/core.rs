@@ -1,5 +1,5 @@
 use rusqlite::Connection;
-use spec17_core::{Analysis, StatusOpts, codegraph::{Graph, GraphError}, scan::Project};
+use spec17_core::{Analysis, approvals::Gate, StatusOpts, codegraph::{Graph, GraphError}, scan::Project};
 use std::{fs, path::{Path, PathBuf}};
 
 fn write(dir: &Path, rel: &str, text: &str) {
@@ -1836,4 +1836,459 @@ fn uncovered_infra_paths_match_below_any_source_folder() {
     stamp(&d, "src/Demo.swift");
     let u = Analysis::load(Some(&d)).unwrap().uncovered("", 5, 1).unwrap().unwrap();
     assert_eq!((u.files.iter().map(|f| f.file.as_str()).collect::<Vec<_>>(), u.skipped.infra), (vec!["src/Demo.swift"], 1));
+}
+
+// ───────────────────────────── approvals ─────────────────────────────
+
+/// A repo with two specs files and no records.
+fn approvals_repo(name: &str) -> PathBuf {
+    let d = scratch(name);
+    write(&d, "spec17.json", "{}");
+    write(&d, "specs/01.md", "- **DEM-01** MUST — first thing\n  wrapped over two lines.\n- **DEM-02** SHOULD — second thing.\n");
+    d
+}
+
+fn state(d: &Path, id: &str) -> String {
+    Analysis::load(Some(d)).unwrap().approval(id).map_or("none".into(), |a| a.state)
+}
+
+fn by(via: &'static str) -> Gate {
+    Gate { via, signoff: Default::default(), sign: false }
+}
+
+fn ids(v: &[&str]) -> Vec<String> {
+    v.iter().map(|s| s.to_string()).collect()
+}
+
+#[doc = "[SCAN-44]"]
+#[test]
+fn digest_survives_rewrap_move_and_reorder_but_not_an_edit() {
+    let d = approvals_repo("digest");
+    let digest = |d: &Path, id: &str| spec17_core::scan::digest(&Analysis::load(Some(d)).unwrap().s[id]);
+    let first = digest(&d, "DEM-01");
+    // pinned: a scanner change that alters these turns every approval `changed`, so it needs a new `canonical` (SCAN-44)
+    write(&d, "specs/03.md", "| ID | Level | Text |\n|---|---|---|\n| DEM-03 | MUST | a table row [P1] [S] (manual) |\n\n### DEM-04: heading block\n\nThe system SHALL keep it.\n");
+    let pinned = [first.as_str(), &digest(&d, "DEM-03"), &digest(&d, "DEM-04")].map(|s| s[7..19].to_string());
+    assert_eq!(pinned, ["e2a34dbafb19", "daba71cd8a8d", "466f0062ec67"]);
+    fs::remove_file(d.join("specs/03.md")).unwrap();
+    write(&d, "specs/01.md", "- **DEM-02** SHOULD — second thing.\n- **DEM-01** MUST — first   thing wrapped\n  over two lines.\n");
+    assert_eq!(digest(&d, "DEM-01"), first, "rewrap and reorder");
+    write(&d, "specs/01.md", "- **DEM-02** SHOULD — second thing.\n");
+    write(&d, "specs/other/02.md", "- ✅ **DEM-01** MUST — first thing wrapped over two lines.\n");
+    assert_eq!(digest(&d, "DEM-01"), first, "moved to another file, check mark ignored");
+    write(&d, "specs/other/02.md", "- **DEM-01** MUST — first thing, changed.\n");
+    assert_ne!(digest(&d, "DEM-01"), first, "wording");
+    write(&d, "specs/other/02.md", "- **DEM-01** SHOULD — first thing wrapped over two lines.\n");
+    assert_ne!(digest(&d, "DEM-01"), first, "level");
+}
+
+#[doc = "[SCAN-44, SCAN-45]"]
+#[test]
+fn literal_spacing_changes_current_and_legacy_reviews() {
+    use sha2::{Digest, Sha256};
+    let d = approvals_repo("literal-spacing");
+    let text = "Use `a  b` and ``x `  y``.";
+    write(&d, "specs/01.md", &format!("- **DEM-01** MUST — {text}\n"));
+    let a = Analysis::load(Some(&d)).unwrap();
+    let w = a.review(&ids(&["DEM-01"]), false, "approve", &by("cli"), "").unwrap();
+    let path = d.join(w.file);
+    let mut record: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(record["canonical"], 2);
+    for version in [2, 1] {
+        if version == 1 {
+            let hash = Sha256::digest(b"spec17-req-v1\0DEM-01\0MUST\0Use `a b` and ``x ` y``.");
+            record["canonical"] = 1.into();
+            record["requirements"]["DEM-01"]["digest"] = format!("sha256:{}", spec17_core::scan::hex(hash)).into();
+            fs::write(&path, serde_json::to_vec(&record).unwrap()).unwrap();
+        }
+        for (wording, current) in [("Use  `a  b`\n  and ``x `  y``.", true), ("Use `a\n b` and ``x `  y``.", true), ("Use `a\n  b` and ``x `  y``.", false), ("Use `a b` and ``x `  y``.", false), ("Use `a  b` and ``x `\ty``.", false)] {
+            write(&d, "specs/01.md", &format!("- **DEM-01** MUST — {wording}\n"));
+            let a = Analysis::load(Some(&d)).unwrap();
+            assert_eq!(a.approval("DEM-01").unwrap().state, if current { "approved" } else { "changed" });
+            assert_eq!(a.reviews("DEM-01")[0].current, current);
+            assert_eq!(a.approved_text("DEM-01").is_some(), !current);
+        }
+    }
+}
+
+#[doc = "[SCAN-45, SCAN-47]"]
+#[test]
+fn approve_edit_reject_walks_the_states() {
+    let d = approvals_repo("approve-states");
+    assert_eq!(state(&d, "DEM-01"), "none", "no records: no state");
+    let a = Analysis::load(Some(&d)).unwrap();
+    let w = a.review(&ids(&["dem-01"]), false, "approve", &by("cli"), "baseline").unwrap();
+    assert!(w.file.starts_with(".spec17/reviews/") && w.file.ends_with(".json") && d.join(&w.file).is_file());
+    assert_eq!((state(&d, "DEM-01"), state(&d, "DEM-02")), ("approved".into(), "unapproved".into()));
+    write(&d, "specs/01.md", "- **DEM-01** MUST — first thing, edited.\n- **DEM-02** SHOULD — second thing.\n");
+    let a = Analysis::load(Some(&d)).unwrap();
+    assert_eq!(a.approval("DEM-01").unwrap().state, "changed");
+    assert_eq!(a.approved_text("DEM-01").as_deref(), Some("first thing wrapped over two lines."));
+    let t = a.trace("DEM-01").unwrap();
+    assert!(t.text(&a).contains("approval: changed (by "), "{}", t.text(&a));
+    // the reviews follow each other even within one second
+    a.review(&ids(&["DEM-01"]), false, "reject", &by("cli"), "").unwrap();
+    assert_eq!(state(&d, "DEM-01"), "rejected");
+    let a = Analysis::load(Some(&d)).unwrap();
+    a.review(&[], true, "approve", &by("dashboard"), "").unwrap();
+    assert_eq!((state(&d, "DEM-01"), state(&d, "DEM-02")), ("rejected".into(), "approved".into()), "--changed leaves a rejected one for an explicit review");
+    Analysis::load(Some(&d)).unwrap().review(&ids(&["DEM-01"]), false, "approve", &by("cli"), "").unwrap();
+    assert_eq!(state(&d, "DEM-01"), "approved");
+    let a = Analysis::load(Some(&d)).unwrap();
+    assert_eq!(a.review(&[], true, "approve", &by("cli"), "").unwrap_err(), "nothing to approve");
+    assert!(a.review(&ids(&["NOPE-01"]), false, "approve", &by("cli"), "").unwrap_err().contains("not in specs"));
+    let st = a.status(&StatusOpts { approval: vec!["approved".into()], ..Default::default() }).unwrap();
+    assert_eq!(st.rows.len(), 2);
+    assert!(a.status(&StatusOpts { approval: vec!["bogus".into()], ..Default::default() }).is_err());
+    assert!(a.review(&ids(&["DEM-01"]), true, "reject", &by("cli"), "").is_err() && a.review(&ids(&["DEM-01"]), false, "maybe", &by("cli"), "").is_err());
+}
+
+#[doc = "[SCAN-45, SCAN-47]"]
+#[test]
+fn reject_turns_down_a_proposal_and_an_edit_asks_for_a_new_review() {
+    let d = approvals_repo("reject");
+    Analysis::load(Some(&d)).unwrap().review(&ids(&["DEM-02"]), false, "reject", &by("cli"), "no").unwrap();
+    assert_eq!((state(&d, "DEM-01"), state(&d, "DEM-02")), ("unapproved".into(), "rejected".into()), "an unapproved requirement can be rejected");
+    write(&d, "specs/01.md", "- **DEM-01** MUST — first thing\n  wrapped over two lines.\n- **DEM-02** SHOULD — second thing, reworded.\n");
+    assert_eq!(state(&d, "DEM-02"), "changed", "the wording changed since the rejection");
+    let a = Analysis::load(Some(&d)).unwrap();
+    assert_eq!(a.approved_text("DEM-02"), None, "only an approval pins text worth showing");
+    assert!(a.status(&StatusOpts { verify: true, ..Default::default() }).unwrap().rows.iter().any(|r| r.id == "DEM-02"));
+}
+
+#[doc = "[SCAN-49]"]
+#[test]
+fn a_comment_needs_a_note_keeps_the_state_and_joins_the_history() {
+    let d = approvals_repo("comment");
+    let a = Analysis::load(Some(&d)).unwrap();
+    a.review(&ids(&["DEM-01"]), false, "approve", &by("cli"), "ok").unwrap();
+    let a = Analysis::load(Some(&d)).unwrap();
+    assert_eq!(a.review(&ids(&["DEM-01"]), false, "comment", &by("cli"), "  ").unwrap_err(), "a comment needs a note");
+    a.review(&ids(&["DEM-01", "DEM-02"]), false, "comment", &by("mcp"), " why two lines? ").unwrap();
+    let a = Analysis::load(Some(&d)).unwrap();
+    assert_eq!((a.approval("DEM-01").unwrap().state.as_str(), a.approval("DEM-02").unwrap().state.as_str()), ("approved", "unapproved"), "a comment decides nothing");
+    assert_eq!((a.comments("DEM-01"), a.comments("DEM-02"), a.comments("DEM-99")), (1, 1, 0));
+    let rows = a.status(&StatusOpts { all: true, ..Default::default() }).unwrap().rows;
+    assert!(rows.iter().all(|r| r.comments == 1) && serde_json::to_string(&rows[0]).unwrap().contains("\"comments\":1"));
+    let t = a.trace("DEM-01").unwrap();
+    assert_eq!(t.reviews.iter().map(|r| (r.decision.as_str(), r.note.as_str(), r.current)).collect::<Vec<_>>(), [("approve", "ok", true), ("comment", "why two lines?", true)]);
+    let text = t.text(&a);
+    assert!(text.contains("approve by ") && text.contains("via cli (unsigned): ok\n") && text.contains("comment by ") && text.contains("via mcp (unsigned): why two lines?\n") && !text.contains("earlier wording"), "{text}");
+    write(&d, "specs/01.md", "- **DEM-01** MUST — first thing, edited.\n- **DEM-02** SHOULD — second thing.\n");
+    let a = Analysis::load(Some(&d)).unwrap();
+    let t = a.trace("DEM-01").unwrap();
+    assert!(t.reviews.iter().all(|r| !r.current), "both reviews are of the earlier wording");
+    assert!(t.text(&a).contains("(earlier wording)\n"));
+    assert!(a.trace("DEM-02").unwrap().reviews[0].current);
+    // none: no comments key, no history
+    let d = approvals_repo("comment-none");
+    let a = Analysis::load(Some(&d)).unwrap();
+    assert!(!serde_json::to_string(&a.status(&StatusOpts { all: true, ..Default::default() }).unwrap().rows[0]).unwrap().contains("comments"));
+}
+
+#[doc = "[SCAN-50]"]
+#[test]
+fn the_approval_filter_matches_any_of_state_signed_and_commented() {
+    let d = approvals_repo("commented");
+    let a = Analysis::load(Some(&d)).unwrap();
+    a.review(&ids(&["DEM-01"]), false, "comment", &by("cli"), "why?").unwrap();
+    let a = Analysis::load(Some(&d)).unwrap();
+    a.review(&ids(&["DEM-02"]), false, "reject", &by("cli"), "").unwrap();
+    let a = Analysis::load(Some(&d)).unwrap();
+    let list = |v: &[&str]| a.status(&StatusOpts { approval: ids(v), ..Default::default() }).unwrap().rows.iter().map(|r| r.id.clone()).collect::<Vec<_>>();
+    assert_eq!((list(&["commented"]), list(&["rejected"]), list(&["signed"])), (ids(&["DEM-01"]), ids(&["DEM-02"]), Vec::<String>::new()), "unsigned records are not signed");
+    assert_eq!(list(&["rejected", "commented"]), ids(&["DEM-01", "DEM-02"]), "any of the values");
+    assert_eq!(list(&["unapproved"]), ids(&["DEM-01"]), "a comment leaves the state unapproved");
+    assert!(a.status(&StatusOpts { approval: ids(&["commented"]), ..Default::default() }).unwrap().listing, "a filter makes it a listing");
+    let bad = a.status(&StatusOpts { approval: ids(&["maybe"]), ..Default::default() }).unwrap_err();
+    assert!(bad.contains("signed, commented"), "{bad}");
+}
+
+#[doc = "[API-31]"]
+#[test]
+fn reviews_list_every_review_with_the_wording_it_was_made_on() {
+    let d = approvals_repo("review-list");
+    let a = Analysis::load(Some(&d)).unwrap();
+    a.review(&ids(&["DEM-01", "DEM-02"]), false, "approve", &by("cli"), "").unwrap();
+    let a = Analysis::load(Some(&d)).unwrap();
+    a.review(&ids(&["DEM-01"]), false, "comment", &by("mcp"), "why?").unwrap();
+    write(&d, "specs/01.md", "- **DEM-01** MUST — first thing, edited.\n- **DEM-02** SHOULD — second thing.\n");
+    let a = Analysis::load(Some(&d)).unwrap();
+    let all = a.review_list(None, &[], false).unwrap();
+    assert_eq!(all.iter().map(|r| (r.id.as_str(), r.decision.as_str(), r.current)).collect::<Vec<_>>(), [("DEM-01", "approve", false), ("DEM-02", "approve", true), ("DEM-01", "comment", false)]);
+    assert!(all[0].level == "MUST" && all[0].text.starts_with("first thing") && !all[0].text.contains("edited"), "the wording of the record, not the spec now");
+    let pick = |id: Option<&str>, d: &[&str], c| a.review_list(id, &d.iter().map(|s| s.to_string()).collect::<Vec<_>>(), c).unwrap().len();
+    assert_eq!((pick(Some("dem-01"), &[], false), pick(None, &["comment"], false), pick(None, &["comment", "reject"], false), pick(None, &[], true), pick(None, &["comment"], true)), (2, 1, 1, 1, 0));
+    assert!(a.review_list(None, &["maybe".into()], false).is_err());
+}
+
+#[doc = "[SCAN-45, SCAN-46]"]
+#[test]
+fn removed_requirement_is_listed_in_the_report() {
+    let d = approvals_repo("approve-removed");
+    Analysis::load(Some(&d)).unwrap().review(&[], true, "approve", &by("cli"), "").unwrap();
+    write(&d, "specs/01.md", "- **DEM-02** SHOULD — second thing.\n");
+    let a = Analysis::load(Some(&d)).unwrap();
+    let r = a.report();
+    let sum = r.approvals.as_ref().unwrap();
+    assert_eq!((sum.approved, sum.removed.len()), (1, 1));
+    assert_eq!(sum.removed[0].id, "DEM-01");
+    let text = r.text(&a, 12);
+    assert!(text.contains("approvals: approved 1 | changed 0 | no decision 0 | rejected 0 | removed 1\n  signatures of approved: verified 0 | unverified 0 | unsigned 1 | invalid 0\n  removed after approval: DEM-01 first thing wrapped over two lines.\n"), "{text}");
+    assert_eq!(a.approval("DEM-01").unwrap().state, "removed");
+    assert_eq!(a.trace("DEM-01").unwrap().approval.unwrap().state, "removed");
+    // rejecting a removed requirement is allowed
+    a.review(&ids(&["DEM-01"]), false, "reject", &by("cli"), "").unwrap();
+    assert!(Analysis::load(Some(&d)).unwrap().report().approvals.unwrap().removed.is_empty());
+}
+
+#[doc = "[SCAN-45, SCAN-47, SCAN-49]"]
+#[test]
+fn unapprove_withdraws_an_approval_or_a_rejection_and_clears_a_removed_one() {
+    let d = approvals_repo("unapprove");
+    let go = |id: &str, decision: &str| Analysis::load(Some(&d)).unwrap().review(&ids(&[id]), false, decision, &by("cli"), "");
+    go("DEM-01", "approve").unwrap();
+    go("DEM-02", "reject").unwrap();
+    Analysis::load(Some(&d)).unwrap().review(&ids(&["DEM-01"]), false, "comment", &by("cli"), "why?").unwrap();
+    assert!(go("DEM-01", "unapprove").is_ok() && go("DEM-02", "unapprove").is_ok());
+    let a = Analysis::load(Some(&d)).unwrap();
+    assert_eq!((a.approval("DEM-01").unwrap().state.as_str(), a.approval("DEM-02").unwrap().state.as_str()), ("unapproved", "unapproved"), "as if never decided");
+    assert_eq!(a.comments("DEM-01"), 1, "the comment stays");
+    assert_eq!(a.review_list(None, &ids(&["unapprove"]), false).unwrap().len(), 2);
+    assert!(a.trace("DEM-01").unwrap().text(&a).contains("withdrew by "));
+    assert!(serde_json::to_string(&a.reviews("DEM-01")).unwrap().contains("\"decision\":\"unapprove\""));
+    assert_eq!(go("DEM-01", "unapprove").unwrap_err(), "DEM-01: nothing to withdraw");
+    assert!(go("DEM-01", "maybe").unwrap_err().ends_with("is not approve, reject, unapprove, comment"));
+    // the withdrawn requirement is approved again by a later decision
+    go("DEM-01", "approve").unwrap();
+    assert_eq!(state(&d, "DEM-01"), "approved");
+    // a removed requirement is cleared from the removed list
+    write(&d, "specs/01.md", "- **DEM-02** SHOULD — second thing.\n");
+    assert_eq!(Analysis::load(Some(&d)).unwrap().report().approvals.unwrap().removed.len(), 1);
+    go("DEM-01", "unapprove").unwrap();
+    let a = Analysis::load(Some(&d)).unwrap();
+    assert!(a.report().approvals.unwrap().removed.is_empty() && a.approval("DEM-01").is_none());
+    let trace = a.trace("DEM-01").unwrap();
+    assert!(trace.spec.is_none() && trace.approval.is_none());
+    assert_eq!(trace.reviews.last().unwrap().decision, "unapprove");
+    assert!(trace.text(&a).contains("not in specs (review history recorded)"));
+}
+
+#[doc = "[SCAN-45]"]
+#[test]
+fn records_merge_by_time_not_by_file_name_and_broken_ones_are_notes() {
+    let d = approvals_repo("approve-merge");
+    let a = Analysis::load(Some(&d)).unwrap();
+    let e = spec17_core::scan::digest(&a.s["DEM-01"]);
+    let rec = |decision: &str, at: &str| format!(r#"{{"schema":1,"canonical":2,"decision":"{decision}","by":"x","via":"cli","at":"{at}","requirements":{{"DEM-01":{{"digest":"{e}","level":"MUST","text":"t"}}}}}}"#);
+    // the later decision has the earlier file name
+    write(&d, ".spec17/reviews/a.json", &rec("reject", "2026-01-02T00:00:00Z"));
+    write(&d, ".spec17/reviews/z.json", &rec("approve", "2026-01-01T00:00:00Z"));
+    assert_eq!(state(&d, "DEM-01"), "rejected");
+    write(&d, ".spec17/reviews/b.json", "{ not json");
+    write(&d, ".spec17/reviews/c.json", &rec("approve", "2026-01-01T00:00:00Z").replace("\"schema\":1", "\"schema\":9"));
+    write(&d, ".spec17/reviews/d.json", &rec("maybe", "2026-01-01T00:00:00Z"));
+    write(&d, ".spec17/reviews/e.json", &rec("approve", "2026-01-03T00:00:00Z").replace("\"canonical\":2", "\"canonical\":3"));
+    write(&d, ".spec17/reviews/readme.txt", "ignored");
+    let a = Analysis::load(Some(&d)).unwrap();
+    assert_eq!(a.approval("DEM-01").unwrap().state, "rejected", "a digest of another recipe decides nothing");
+    assert_eq!(a.approvals.notes.len(), 4, "{:?}", a.approvals.notes);
+    assert!(a.approvals.notes.iter().any(|n| n == "not checked: e.json: unknown canonical 3"), "{:?}", a.approvals.notes);
+    assert!(a.approvals.notes.iter().all(|n| n.starts_with("not checked: ")));
+    assert!(a.report().text(&a, 12).contains("note: not checked: b.json: "));
+}
+
+#[doc = "[SCAN-46]"]
+#[test]
+fn without_records_every_output_is_as_before() {
+    let d = approvals_repo("approve-none");
+    let (text, json) = {
+        let a = Analysis::load(Some(&d)).unwrap();
+        (a.report().text(&a, 12), serde_json::to_string(&a.report()).unwrap())
+    };
+    fs::create_dir_all(d.join(".spec17/reviews")).unwrap(); // an empty folder is no record
+    let a = Analysis::load(Some(&d)).unwrap();
+    assert_eq!(a.report().text(&a, 12), text);
+    assert!(!text.contains("approvals:") && !json.contains("approval"));
+    let st = a.status(&StatusOpts { all: true, ..Default::default() }).unwrap();
+    assert!(st.rows.iter().all(|r| r.approval.is_none()) && !st.text(&StatusOpts::default()).contains("[approval"));
+    assert!(!serde_json::to_string(&a.trace("DEM-01").unwrap()).unwrap().contains("approval"));
+    // `unapproved` still lists everything
+    assert_eq!(a.status(&StatusOpts { approval: vec!["unapproved".into()], ..Default::default() }).unwrap().rows.len(), 2);
+}
+
+#[doc = "[SCAN-45]"]
+#[test]
+fn the_signoff_is_kept_and_named_in_the_trace() {
+    let d = approvals_repo("signoff");
+    let a = Analysis::load(Some(&d)).unwrap();
+    let signoff = serde_json::json!({"method": "mcp", "client": {"name": "claude-test", "version": "9.1"}});
+    a.review(&ids(&["DEM-01"]), false, "approve", &Gate { via: "mcp", signoff: signoff.clone(), sign: false }, "").unwrap();
+    let a = Analysis::load(Some(&d)).unwrap();
+    let ap = a.approval("DEM-01").unwrap();
+    assert_eq!((ap.state.as_str(), ap.via.as_str(), ap.signoff.clone()), ("approved", "mcp", signoff));
+    assert_eq!(ap.how(), "via mcp (claude-test 9.1)");
+    assert!(a.trace("DEM-01").unwrap().text(&a).contains("via mcp (claude-test 9.1)"));
+    // a record without a sign-off falls back to the interface name
+    a.review(&ids(&["DEM-02"]), false, "approve", &by("cli"), "").unwrap();
+    assert_eq!(Analysis::load(Some(&d)).unwrap().approval("DEM-02").unwrap().how(), "via cli");
+}
+
+// ───────────────────────────── approval signatures ─────────────────────────────
+
+/// A git repo with two specs, a throwaway ed25519 key and every git setting the signing and the check read (set here, never taken from the developer's global config). `None` without ssh-keygen.
+fn signing_repo(name: &str) -> Option<(PathBuf, PathBuf)> {
+    let (d, keys) = (approvals_repo(name), scratch(&format!("{name}-keys")));
+    fs::create_dir_all(&keys).unwrap();
+    let key = keys.join("k");
+    let made = std::process::Command::new("ssh-keygen").args(["-q", "-t", "ed25519", "-N", "", "-C", "t", "-f"]).arg(&key).status().is_ok_and(|s| s.success());
+    if !made { return None; }
+    git_in(&d, &["init", "-q"]);
+    for (k, v) in [("user.name", "Ada"), ("user.email", "ada@example.test"), ("user.signingkey", key.to_str().unwrap()), ("gpg.ssh.allowedSignersFile", keys.join("allowed").to_str().unwrap())] {
+        git_in(&d, &["config", k, v]);
+    }
+    fs::write(keys.join("allowed"), format!("ada@example.test {}", fs::read_to_string(keys.join("k.pub")).unwrap())).unwrap();
+    Some((d, keys))
+}
+
+fn signature(d: &Path, id: &str) -> String {
+    Analysis::load(Some(d)).unwrap().approval(id).unwrap().signature
+}
+
+#[doc = "[SCAN-46, SCAN-48, SCAN-50, API-29]"]
+#[test]
+fn a_signature_is_verified_only_against_a_trusted_signers_file() {
+    let Some((d, keys)) = signing_repo("sig") else { return };
+    git_in(&d, &["add", "specs/01.md"]);
+    git_in(&d, &["commit", "-qm", "base"]);
+    write(&d, "specs/01.md", "- **DEM-01** MUST — first thing wrapped over two lines.\n- **DEM-02** SHOULD — revised.\n");
+    let sign = Gate { via: "cli", signoff: Default::default(), sign: true };
+    Analysis::load(Some(&d)).unwrap().review(&ids(&["DEM-01"]), false, "approve", &by("mcp"), "").unwrap();
+    assert_eq!(signature(&d, "DEM-01"), "unsigned");
+
+    let w = Analysis::load(Some(&d)).unwrap().review(&ids(&["DEM-02"]), false, "approve", &sign, "").unwrap();
+    assert!(w.signed && d.join(format!("{}.sig", w.file)).is_file());
+    let a = Analysis::load(Some(&d)).unwrap();
+    let ap = a.approval("DEM-02").unwrap();
+    assert_eq!((ap.signature.as_str(), ap.signer.as_str()), ("verified", "ada@example.test"));
+    let changes = a.changes(&spec17_core::ChangeOpts::default()).unwrap();
+    let changed = changes.requirements.iter().find(|r| r.id == "DEM-02").unwrap();
+    assert_eq!(changed.approval.as_deref(), Some("approved"));
+    assert_eq!(changed.approval_details.as_ref().unwrap().signature, "verified");
+    assert!(a.trace("DEM-02").unwrap().text(&a).contains("verified as ada@example.test"));
+    let sum = a.report().approvals.unwrap();
+    assert_eq!((sum.signatures["verified"], sum.signatures["unsigned"], sum.signatures["invalid"]), (1, 1, 0));
+    assert!(a.report().approvals.unwrap().text().contains("signatures of approved: verified 1 | unverified 0 | unsigned 1 | invalid 0"));
+    let list = |o: StatusOpts| a.status(&o).unwrap().rows.iter().map(|r| r.id.clone()).collect::<Vec<_>>();
+    assert_eq!(list(StatusOpts { signature: vec!["verified".into()], ..Default::default() }), ["DEM-02"]);
+    assert_eq!(list(StatusOpts { verify: true, ..Default::default() }), ["DEM-01"], "an approved requirement without a verified signature fails verification");
+    assert!(a.status(&StatusOpts { signature: vec!["bogus".into()], ..Default::default() }).is_err());
+    // (SCAN-50) signed: the deciding record is signed, whatever the trust list says
+    let signed = |d: &Path| { let a = Analysis::load(Some(d)).unwrap(); a.status(&StatusOpts { approval: vec!["signed".into()], ..Default::default() }).unwrap().rows.iter().map(|r| r.id.clone()).collect::<Vec<_>>() };
+    assert_eq!(signed(&d), ["DEM-02"]);
+
+    // a signed comment verifies like any record, and does not take the deciding signature away
+    let comment = Analysis::load(Some(&d)).unwrap().review(&ids(&["DEM-02"]), false, "comment", &sign, "signed question").unwrap();
+    let a = Analysis::load(Some(&d)).unwrap();
+    assert_eq!((a.reviews("DEM-02").last().unwrap().signature.as_str(), a.approval("DEM-02").unwrap().signature.as_str()), ("verified", "verified"));
+
+    let comment_path = d.join(comment.file);
+    let original_comment = fs::read_to_string(&comment_path).unwrap();
+    fs::write(&comment_path, original_comment.replace("signed question", "different question")).unwrap();
+    let snapshot = Analysis::load(Some(&d)).unwrap();
+    fs::write(&comment_path, original_comment).unwrap();
+    let historical = snapshot.reviews("DEM-02").pop().unwrap();
+    assert_eq!((historical.note.as_str(), historical.signature.as_str()), ("different question", "invalid"));
+
+    // the record edited after signing
+    let path = d.join(&w.file);
+    let original = fs::read_to_string(&path).unwrap();
+    fs::write(&path, original.replace("\"note\": \"\"", "\"note\": \"x\"")).unwrap();
+    assert_eq!((signature(&d, "DEM-02"), signed(&d).len()), ("invalid".into(), 0), "invalid is not signed");
+    fs::write(&path, &original).unwrap();
+    assert_eq!(signature(&d, "DEM-02"), "verified");
+
+    // a signer the list does not name for that principal
+    let list_file = keys.join("allowed");
+    let ours = fs::read_to_string(&list_file).unwrap();
+    fs::write(&list_file, ours.replace("ada@example.test", "bob@example.test")).unwrap();
+    assert_eq!(signature(&d, "DEM-02"), "invalid");
+    fs::write(&list_file, &ours).unwrap();
+
+    // a list inside the repo is no trust anchor; none at all trusts nothing
+    fs::copy(&list_file, d.join("allowed")).unwrap();
+    git_in(&d, &["config", "gpg.ssh.allowedSignersFile", d.join("allowed").to_str().unwrap()]);
+    let a = Analysis::load(Some(&d)).unwrap();
+    assert_eq!((a.approval("DEM-02").unwrap().signature.as_str(), signed(&d)), ("unverified", vec!["DEM-02".to_string()]), "unverified counts as signed");
+    assert!(a.approvals.notes.iter().any(|n| n.contains("inside the repo")), "{:?}", a.approvals.notes);
+    git_in(&d, &["config", "gpg.ssh.allowedSignersFile", ""]);
+    let a = Analysis::load(Some(&d)).unwrap();
+    assert_eq!(a.approval("DEM-02").unwrap().signature, "unverified");
+    assert!(a.approvals.notes.iter().any(|n| n.contains("is not set")), "{:?}", a.approvals.notes);
+}
+
+#[doc = "[API-29]"]
+#[test]
+fn a_signing_that_fails_leaves_no_record() {
+    let Some((d, keys)) = signing_repo("sig-fail") else { return };
+    let sign = Gate { via: "cli", signoff: Default::default(), sign: true };
+    let files = || fs::read_dir(d.join(".spec17/reviews")).map_or(0, |r| r.count());
+    git_in(&d, &["config", "user.signingkey", keys.join("missing").to_str().unwrap()]);
+    assert!(Analysis::load(Some(&d)).unwrap().review(&ids(&["DEM-01"]), false, "approve", &sign, "").unwrap_err().contains("not a key file"));
+    fs::write(keys.join("bad"), "not a key\n").unwrap();
+    git_in(&d, &["config", "user.signingkey", keys.join("bad").to_str().unwrap()]);
+    assert!(Analysis::load(Some(&d)).unwrap().review(&ids(&["DEM-01"]), false, "approve", &sign, "").unwrap_err().contains("nothing was recorded"));
+    git_in(&d, &["config", "user.signingkey", keys.join("k").to_str().unwrap()]);
+    git_in(&d, &["config", "user.email", ""]);
+    assert!(Analysis::load(Some(&d)).unwrap().review(&ids(&["DEM-01"]), false, "approve", &sign, "").unwrap_err().contains("user.email"));
+    assert_eq!(files(), 0, "no record, no signature");
+}
+
+#[doc = "[SCAN-48]"]
+#[test]
+fn a_retired_key_still_verifies_what_it_signed_before() {
+    let Some((d, keys)) = signing_repo("sig-retired") else { return };
+    let sign = Gate { via: "cli", signoff: Default::default(), sign: true };
+    Analysis::load(Some(&d)).unwrap().review(&ids(&["DEM-01"]), false, "approve", &sign, "").unwrap();
+    let utc = || std::process::Command::new("date").args(["-u", "+%Y%m%d%H%M%SZ"]).output().unwrap().stdout;
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    let retired = String::from_utf8(utc()).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    // the key stopped being valid after the review and before now: the review stays verified
+    let key = fs::read_to_string(keys.join("k.pub")).unwrap();
+    fs::write(keys.join("allowed"), format!("ada@example.test valid-before=\"{}\" {key}", retired.trim())).unwrap();
+    assert_eq!(signature(&d, "DEM-01"), "verified");
+    // a key that only became valid after the review does not vouch for it
+    fs::write(keys.join("allowed"), format!("ada@example.test valid-after=\"{}\" {key}", retired.trim())).unwrap();
+    assert_eq!(signature(&d, "DEM-01"), "invalid");
+}
+
+#[doc = "[SCAN-45, SCAN-46]"]
+#[test]
+fn a_removal_is_acknowledged_once_its_deletion_is_committed() {
+    let d = approvals_repo("removed-committed");
+    git_in(&d, &["init", "-q"]);
+    git_in(&d, &["add", "."]);
+    git_in(&d, &["commit", "-qm", "base"]);
+    Analysis::load(Some(&d)).unwrap().review(&[], true, "approve", &by("cli"), "").unwrap();
+    write(&d, "specs/01.md", "- **DEM-02** SHOULD — second thing.\n");
+    let a = Analysis::load(Some(&d)).unwrap();
+    assert_eq!((a.approval("DEM-01").unwrap().state.as_str(), a.report().approvals.unwrap().removed.len()), ("removed", 1), "deleted in the working tree only");
+    git_in(&d, &["commit", "-qam", "drop DEM-01"]);
+    let a = Analysis::load(Some(&d)).unwrap();
+    assert!(a.approval("DEM-01").is_none() && a.report().approvals.unwrap().removed.is_empty(), "the committed deletion is the acknowledgement");
+    assert_eq!(a.trace("DEM-01").unwrap().reviews.len(), 1, "the history stays");
+    assert!(a.review(&ids(&["DEM-01"]), false, "unapprove", &by("cli"), "").is_err(), "nothing left to withdraw");
+}
+
+#[doc = "[SCAN-47]"]
+#[test]
+fn a_record_from_the_future_stops_the_next_one() {
+    let d = approvals_repo("future");
+    let a = Analysis::load(Some(&d)).unwrap();
+    let e = spec17_core::scan::digest(&a.s["DEM-01"]);
+    write(&d, ".spec17/reviews/x.json", &format!(r#"{{"schema":1,"canonical":2,"decision":"approve","by":"x","via":"cli","at":"2999-01-01T00:00:00Z","requirements":{{"DEM-01":{{"digest":"{e}","level":"MUST","text":"t"}}}}}}"#));
+    let err = Analysis::load(Some(&d)).unwrap().review(&ids(&["DEM-02"]), false, "approve", &by("cli"), "").unwrap_err();
+    assert!(err.contains("x.json is dated 2999-01-01T00:00:00Z") && err.contains("Nothing was recorded"), "{err}");
+    assert_eq!(fs::read_dir(d.join(".spec17/reviews")).unwrap().count(), 1);
 }

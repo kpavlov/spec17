@@ -4,6 +4,7 @@ use crate::config::Config;
 use crate::detect;
 use indexmap::IndexMap;
 use regex::Regex;
+use std::sync::LazyLock;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{cell::{OnceCell, RefCell}, collections::HashMap, path::{Path, PathBuf}, process::Command, rc::Rc};
@@ -526,7 +527,7 @@ impl Project {
         }
         let bytes = std::fs::read(self.root.join(rel)).unwrap_or_default();
         let l = Rc::new(clean(&String::from_utf8_lossy(&bytes)).lines().map(str::to_owned).collect::<Vec<_>>());
-        let s = (l, Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect::<String>());
+        let s = (l, hex(Sha256::digest(&bytes)));
         self.cache.borrow_mut().insert(rel.to_owned(), s.clone());
         s
     }
@@ -667,7 +668,14 @@ impl Project {
         let m1 = m.get(1).unwrap();
         let mut parts = vec![lead(&m[2], &level)];
         parts.extend(rest);
-        let text = parts.join(" ").trim().to_string();
+        let text = if j > n && (parts[0].contains('`') || ls[n..j].iter().any(|l| l.contains('`'))) {
+            static WRAP: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[^\S\n]*\n\s*").unwrap());
+            let trailing = &line[line.trim_end().len()..];
+            let raw = format!("{}{trailing}\n{}", parts[0], ls[n..j].join("\n"));
+            normalize_prose(raw.trim(), &WRAP)
+        } else {
+            parts.join(" ").trim().to_string()
+        };
         let mut seg = vec![line[m1.end()..].to_string()];
         seg.extend(parts[1..].iter().cloned());
         let hay = format!("{}{}", &line[..m1.start()], seg.join(" "));
@@ -961,6 +969,53 @@ impl Project {
         }
         Ok(String::from_utf8_lossy(&r.stdout).into_owned())
     }
+}
+
+/// Lower-case hex of `bytes`.
+pub fn hex(bytes: impl AsRef<[u8]>) -> String {
+    bytes.as_ref().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+// (SCAN-44)
+/// Hash the parsed wording, including whitespace within Markdown code spans.
+pub fn digest(s: &Spec) -> String {
+    wording_digest(&s.id, &s.level, &s.text, 2)
+}
+
+pub(crate) fn wording_digest(id: &str, level: &str, text: &str, version: u32) -> String {
+    static SPACE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s+").unwrap());
+    let normalized = if version == 1 {
+        text.split_whitespace().collect::<Vec<_>>().join(" ")
+    } else {
+        normalize_prose(text.trim(), &SPACE)
+    };
+    format!("sha256:{}", hex(Sha256::digest(format!("spec17-req-v{version}\0{id}\0{level}\0{normalized}"))))
+}
+
+/// Fold prose whitespace while retaining the contents of matching backtick runs.
+fn normalize_prose(text: &str, prose_space: &Regex) -> String {
+    if !text.contains('`') { return prose_space.replace_all(text, " ").into_owned(); }
+    static TICKS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"`+").unwrap());
+    let mut normalized = String::new();
+    let mut start = 0;
+    let runs: Vec<_> = TICKS.find_iter(text).collect();
+    let mut i = 0;
+    while i < runs.len() {
+        let open = runs[i];
+        i += 1;
+        let escaped = text[..open.start()].bytes().rev().take_while(|&b| b == b'\\').count() % 2;
+        let width = open.len() - escaped;
+        if width == 0 { continue; }
+        if let Some(next) = runs[i..].iter().position(|r| r.len() == width) {
+            let end = runs[i + next].end();
+            normalized.push_str(&prose_space.replace_all(&text[start..open.start()], " "));
+            normalized.extend(text[open.start()..end].chars().map(|c| if c == '\n' { ' ' } else { c }));
+            start = end;
+            i += next + 1;
+        }
+    }
+    normalized.push_str(&prose_space.replace_all(&text[start..], " "));
+    normalized
 }
 
 /// A spec file name without its `.md`.

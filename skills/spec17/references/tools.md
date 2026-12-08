@@ -7,13 +7,14 @@ Read this when you need a tool's arguments, its CLI form, or how to read `status
 | Tool | Arguments | Same as CLI |
 |---|---|---|
 | `report` | `limit` | `spec17 report [--limit N]` |
-| `status` | `spec`, `prefix`, `all`, `missing`, `changed` (git ref), `changed_kind` (`spec`, `test`, `src`: only requirements whose own text, tagged tests or citing code changed; implies `changed`), `staged`, `include_untracked`, `ignore_whitespace`, `built`, `done`, `unproven`, `issues`, `effort`, `limit` | `spec17 status [flags]` |
-| `changes` | `ref`, `commit`, `changed_kind` (as in `status`), `staged`, `include_untracked`, `ignore_whitespace`, `show_ignored`, `show_all` | `spec17 changes [--ref R] [--commit C] [--staged] [--no-untracked]`: the changed files (added, modified, deleted, renamed with `old_path`; staged, unstaged, both, untracked or committed) and the requirements the changed lines touch, with a note per file (bullet edited or removed, test tag added or changed, citation added or removed, or a changed source file a tagged test reaches in the CodeGraph index, which is weaker: nothing there was edited). In `--json`, a requirement whose spec lines changed also has `before` and `after` (level, text, priority, effort, mark, done, file; null for added or removed). `ref=main` compares the current tree with main; `commit=<sha>` explains one commit; `show_all` adds files spec17 does not scan |
+| `status` | `spec`, `prefix`, `all`, `missing`, `changed` (git ref), `changed_kind` (`spec`, `test`, `src`: only requirements whose own text, tagged tests or citing code changed; implies `changed`), `staged`, `include_untracked`, `ignore_whitespace`, `built`, `done`, `unproven`, `issues`, `approval` (one or more of `approved`, `changed`, `rejected`, `unapproved`, `signed`, `commented`), `signature` (one or more of `verified`, `unverified`, `unsigned`, `invalid`), `verify`, `effort`, `limit` | `spec17 status [flags]` |
+| `changes` | `ref`, `commit`, `changed_kind` (as in `status`), `staged`, `include_untracked`, `ignore_whitespace`, `show_ignored`, `show_all` | `spec17 changes [--ref R] [--commit C] [--staged] [--no-untracked]`: the changed files (added, modified, deleted, renamed with `old_path`; staged, unstaged, both, untracked or committed) and the requirements the changed lines touch, with a note per file (bullet edited or removed, test tag added or changed, citation added or removed, or a changed source file a tagged test reaches in the CodeGraph index, which is weaker: nothing there was edited). In `--json`, a requirement whose spec lines changed also has `before` and `after` (level, text, priority, effort, mark, done, file; null for added or removed). With review records, rows include the state in `approval` and the deciding record in `approval_details`, including signature status. `ref=main` compares the current tree with main; `commit=<sha>` explains one commit; `show_all` adds files spec17 does not scan |
 | `diff` | `path` (a file `changes` lists) and the arguments of `changes` | `spec17 diff [PATH]`, like `git diff REF -- PATH`, with a line under each hunk for each requirement it touches (ID, what happened, start of its text); the CLI without PATH shows every changed spec file |
 | `history` | `base`, `head`, `limit`, `ignore_whitespace`, `show_ignored`, `show_all` | `spec17 history`, like `git log BASE..HEAD` (default base: main, master, origin/main or origin/master), newest first, plus how many files are uncommitted; explain one with `changes commit=<sha>` |
 | `commits` | none | MCP only: per requirement, the newest commit that touched its bullet (git blame of the spec file): who last changed it and when, not that it was reviewed |
 | `blame` | `path` (a scanned spec, test or source file), `lines` | MCP only: who last changed those lines |
 | `trace` | `id` | `spec17 trace ID [--codegraph]` |
+| `reviews` | `id` (omit: every review in the repo), `decision` (array or comma-separated `approve`, `reject`, `unapprove`, `comment`), `current` (only reviews made on the wording the requirement has now) | `spec17 reviews [ID] [--decision D] [--current]`. Read-only: the recorded reviews oldest first, each with `id`, `decision`, `by`, `via`, `at`, `note`, `signature`, `signer`, `signoff`, `current` and the `level` and `text` it was made on, printed like the `trace` history lines (led by the ID without `id`). `decision=comment current=true` lists comments on the current wording. Records, not proof |
 | `search_tests` | `module`, `state`, `query`, `requirement_id`, `changed` | MCP only: filter detected tests, including untagged ones. `requirement_id` matches a full tag ID case-insensitively |
 | `search_requirements` | `test_file`, `line`, `end_line` | MCP only: requirements tagged in a test file; with `line`, the nearest detected test starting at or before it; with `end_line`, also tests starting up to it (both are positive, 1-based, and the end must be at least the start) |
 | `search_modules` | `query`, `changed` | MCP only: filter modules, with counts and dependency data when available |
@@ -21,6 +22,7 @@ Read this when you need a tool's arguments, its CLI form, or how to read `status
 | `uncovered` | `path`, `fanin`, `min` | `spec17 uncovered [PATH] [--fanin N] [--min N]` |
 | `file` | `name` (omit to list) | read the repo-relative spec path returned by the scan |
 | `source` | `path` | read a scanned test or source file |
+| `review` | `decision` (required: `approve`, `reject`, `unapprove` or `comment`), `ids`, `expected_digest` (optional: the `trace` digest for one explicit ID), `changed` (approve only: every unapproved or changed requirement), `note` (required for a comment), `sign` | `spec17 approve [IDS] [--changed] [--note N] [--sign]`, `spec17 reject IDS [--note N] [--sign]`, `spec17 unapprove IDS [--note N] [--sign]`, `spec17 comment IDS --note N [--sign]`. Writes a record in `.spec17/reviews`. A digest mismatch leaves no record. Approve, reject and unapprove only on the user's explicit request. Withdraw approved, changed or rejected decisions with `unapprove`, including removed approvals. Comments leave the state intact. MCP agent calls write unsigned records. The CLI's `--sign` and the dashboard's **Approve and sign** use the SSH key from `git config user.signingkey`. |
 | `dashboard` | `view` (e.g. `modules`, `changes`, `requirements/DOC-25`) | URL of the web dashboard |
 | `doctor` | none | `spec17 doctor`: repo setup, CodeGraph binary and index |
 | `codegraph` | `action` (init\|sync\|refresh) | `init` requires a missing index; `sync` requires an existing one. `refresh` syncs an existing index when CodeGraph is on PATH, even if fresh. The CLI’s `spec17 doctor --fix` runs the action suggested by its checks. Index only on request |
@@ -64,6 +66,8 @@ A line that names a requirement of the specs carries the start of its text; `…
 | specs to compare | declarations covered by two or more requirements whose specs do not cite each other: possible conflict (needs the CodeGraph index) |
 | code with no requirement | the top of `uncovered` (needs the CodeGraph index) |
 
+When the repo holds approval records, an `approvals: approved N | changed N | no decision N | rejected N | removed N` line follows the problems line, with the IDs approved but deleted from the specs in the working tree (a committed deletion acknowledges the removal) and, when something is approved, how many approvals are `verified`, `unverified`, `unsigned` or `invalid` (SCAN-48). A record that cannot be read shows as `note: not checked: <file>: <why>`.
+
 ## status output
 
 **Summary (no list flag):** one line per spec file, `tested/due`, then `src-only` (cited in source, no test), `none` (neither), and counts of `manual` and `later`, the latter with how many already have tests or code, e.g. `later: 15 (3 with tests/code)`. Consecutive IDs print as ranges (`DOC-01..05`). A `TOTAL` line closes it, followed by spec issues and a hint.
@@ -79,6 +83,9 @@ A line that names a requirement of the specs carries the start of its text; `…
 | `done` | requirements carrying a check mark (✅ ✔ ☑ ✳) outside struck text, each with `[DONE: verdict]`. A hint, not proof |
 | `unproven` | check-marked requirements whose verdict is `NO-TEST` or `NO-LINK` |
 | `issues` | requirements with a spec issue, printed under the line |
+| `approval` | requirements with any of these approval values (a repo without records: all are `unapproved`): a state, `signed` (the deciding record is signed, `verified` or `unverified`; `signature` tells which) or `commented` (has comments); others carry `[approval: changed]` and so on (none for `unapproved`: no decision; JSON keeps `"unapproved"`) |
+| `signature` | requirements whose deciding record is `verified` (signed by a key in git's `gpg.ssh.allowedSignersFile`), `unverified`, `unsigned` or `invalid` |
+| `verify` | rejected requirements, requirements changed since a decision, and approvals without a verified signature. Optional for teams using signed reviews (`spec17 check-approvals`). Use `approval=unapproved` for requirements with no decision, including withdrawals |
 
 Verdicts of a check-marked requirement:
 - `NO-TEST`: no matching test tag detected.
@@ -115,6 +122,8 @@ For one ID, `trace` gives:
 - The tests tagged with it.
 - Each source comment citing it, with the declaration it sits in.
 - Related code: types named in the tagged tests' bodies (`*` = the file also cites the ID).
+- With a decision, text shows an `approval:` line. The structured result includes `approved_text` when the last decision was an approval and that wording differs from the current wording. `reviews` lists history oldest first and remains available after withdrawal or removal. Text history shows who, how, when, signature and note, labels `unapprove` as `withdrew`, and includes `(earlier wording)` when the review digest differs from the current wording.
+- Structured `digest` is `sha256:` over the ID, level and text. It is available for current wording even without reviews. For a removed ID with a decision, it holds the deciding record's digest. Pass it as MCP `review.expected_digest` for one explicit ID. On a mismatch, refresh the trace and show the new wording before seeking a new decision.
 - A last line with a `codegraph explore` query.
 
 Name matching misses code a test reaches only indirectly, so read the flow with `codegraph_explore` for behavioral questions. An ID unknown everywhere is an error.

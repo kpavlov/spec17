@@ -42,8 +42,7 @@ export const changeKinds = (r?: { notes?: { role: string; action: string }[] }):
 function wordValue(key: string, word: string, choices: Record<string, Value[]>): Value | undefined {
   if (!Object.hasOwn(choices, key)) return undefined;
   if (key === "changed" && ["spec", "text", "test", "tests", "src", "code"].includes(word)) return ({ text: "spec", code: "src", tests: "test" } as Record<string, string>)[word] ?? word;
-  const flag = key === "changed" || key === "reviewed";
-  if (flag) return word === "yes" ? "1" : word === "no" ? "0" : undefined;
+  if (key === "changed") return word === "yes" ? "1" : word === "no" ? "0" : undefined;
   if (word === "none" && (key === "priority" || key === "effort")) return null;
   return choices[key].find((v): v is string => v !== null && v.toLowerCase() === word);
 }

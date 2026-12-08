@@ -10,11 +10,16 @@
   import { preview, setView } from "$lib/layout/layout.svelte";
   import { nav, u, doc, filter, plainReq } from "$lib/nav.svelte";
   import { data, blameKey, wantBlame } from "$lib/data.svelte";
+  import { review } from "$lib/review";
+  import { reviewTone, reviewLabel, reviewTitle } from "$lib/tone";
+  import HelpPill from "$lib/ui/HelpPill.svelte";
+  import { plain } from "$lib/store";
 
   // the trace of the selected requirement; `float` is the card beside the Overlap page, outside a split
   let { float = false }: { float?: boolean } = $props();
   const route = $derived(nav.route);
   const trace = $derived(data.trace);
+  const current = $derived(route.id && trace?.data?.id?.toUpperCase() === route.id.toUpperCase());
   const byId = $derived(data.byId);
   const commits = $derived(data.commits);
   const blame = $derived(data.blame);
@@ -36,17 +41,55 @@
     return [...all].filter((f) => inView.has(f) && !(sides && f === t.spec?.file));
   };
   const against = $derived(data.scope.commit ? `in commit ${data.scope.commit.slice(0, 7)}` : `against ${data.scope.ref || "HEAD"}`);
+  // (WEB-84, WEB-88) approve, reject, withdraw a decision on, or comment on the open requirement; a wording differing from the approved one shows as a diff
+  let busy = $state(false);
+  let outcome = $state("");
+  let note = $state("");
+  async function act(decision: "approve" | "reject" | "unapprove" | "comment", sign = false) {
+    if (!current || busy || !trace?.data?.digest) return;
+    const selected = route.id;
+    const { id, digest, spec, approved_text, reviews } = trace.data;
+    const text = plain(spec?.text ?? approved_text ?? reviews?.findLast((r: any) => r.decision !== "comment")?.text ?? "");
+    busy = true;
+    const result = await review(id, decision, `${id}\n\n${text}`, digest, { sign, note: decision === "comment" ? note : "" });
+    if (route.id === selected) {
+      outcome = result;
+      if (decision === "comment" && !result) note = "";
+    }
+    busy = false;
+  }
+  $effect(() => { void route.id; outcome = ""; note = ""; });
   $effect(() => { void data.gen; const t = data.trace?.data?.tests; if (t?.length) untrack(() => wantBlame(t)); });
 </script>
 
 {#if trace || !float}
   <aside class:float class:stale={trace && route.id && trace.data?.id?.toUpperCase() !== route.id.toUpperCase()}>
-    {#if !trace || !route.id}
+    {#if !trace || !current}
       <p class="muted empty">Loading requirement…</p>
     {:else}
     {@const sp = trace.data?.spec}
-    <PaneHead title={trace.data.id} close={u(route.tab === "requirements" ? plainReq(route) : { ...route, id: undefined })}><RequirementBadges level={sp?.level} state={byId.get(trace.data.id)?.state} priority={sp?.priority} effort={sp?.effort} /></PaneHead>
     {@const dfiles = diffFiles(trace.data)}
+    <PaneHead title={trace.data.id} close={u(route.tab === "requirements" ? plainReq(route) : { ...route, id: undefined })}><RequirementBadges level={sp?.level} state={byId.get(trace.data.id)?.state} priority={sp?.priority} effort={sp?.effort} approval={trace.data.approval} comments={byId.get(trace.data.id)?.comments} /></PaneHead>
+    {@const ap = trace.data.approval?.state}
+    {#if trace.data.approved_text}<ReqDiff rows={[{ id: trace.data.id, before: { text: trace.data.approved_text }, after: sp && { text: sp.text } }]} link={false} />{/if}
+    {#if trace.data.digest}
+      {#if diffOn(sides || dfiles.length > 0) && (data.scope.staged || data.scope.commit)}
+        <p><button type="button" onclick={() => pick("actual")}>Show actual wording to review</button></p>
+      {:else}
+        <p class="approve">
+          {#if sp && ap !== "approved"}<button type="button" disabled={busy} onclick={() => act("approve")}>Approve</button>{/if}
+          {#if sp && (ap !== "approved" || trace.data.approval?.signature !== "verified")}<button type="button" disabled={busy} onclick={() => act("approve", true)}>Approve and sign</button>{/if}
+          {#if (sp || ap === "removed") && ap !== "rejected"}<button type="button" disabled={busy} onclick={() => act("reject")}>Reject</button>{/if}
+          {#if ap === "approved" || ap === "changed" || ap === "rejected"}<button type="button" disabled={busy} onclick={() => act("unapprove")}>Withdraw decision</button>{/if}
+          <span class="note-line" data-tone="bad" role="status">{outcome}</span>
+        </p>
+        <p class="approve"><textarea rows="2" aria-label="Comment" placeholder="Comment, question or proposed change…" bind:value={note} disabled={busy}></textarea> <button type="button" disabled={busy || !note.trim()} onclick={() => act("comment")}>Comment</button></p>
+      {/if}
+    {/if}
+    {#if trace.data.reviews?.length}
+      <h3 class="preview-section">Reviews ({trace.data.reviews.length})</h3>
+      <ul class="refs">{#each [...trace.data.reviews].reverse() as r}<li><HelpPill label={reviewLabel(r.decision)} title={reviewTitle(r)} tone={reviewTone[r.decision]} /> {r.by} <span class="muted">via {r.via} · {r.at.slice(0, 10)} · {r.signature}{r.current ? "" : " · earlier wording"}</span>{#if r.note}<br />{r.note}{/if}</li>{/each}</ul>
+    {/if}
     {#if sides || dfiles.length}<p><ViewSwitch n={dfiles.length} value={shown} onpick={pick} /></p>{/if}
     {#if diffOn(sides || dfiles.length > 0)}
       {#if sides}<ReqDiff rows={[changed]} link={false} />{:else}<p class="muted">No change to its spec text.</p>{/if}
@@ -57,7 +100,7 @@
       <p class="muted mono nowrap"><a href={u(doc(sp.file, trace.data.id))}>{sp.file}:{sp.line}</a></p>
       <Who commit={commits[trace.data.id]} note />
       <Markdown source={sp.text} />
-    {:else}<p class="muted">Not in any spec: cited only in tests or code.</p>{/if}
+    {:else}<p class="muted">{trace.data.reviews?.length ? "No longer in the specs." : "Not in any spec: cited only in tests or code."}</p>{/if}
     {#if trace.data.tests?.length}
       <h3 class="preview-section">Tests ({trace.data.tests.length})</h3>
       <ul class="refs">{#each trace.data.tests as t}<li><a class="mono nowrap" href={u({ tab: "code", path: t.file, line: t.line })}>{t.file}:{t.line}</a> {t.text} <Who commit={blame[blameKey(t.file, t.line)]} /></li>{/each}</ul>
@@ -76,3 +119,9 @@
     {/if}
   </aside>
 {/if}
+
+<style>
+  .approve { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .approve [role="status"] { margin: 0; color: var(--tone); }
+  .approve textarea { flex: 1 1 16em; font: inherit; }
+</style>

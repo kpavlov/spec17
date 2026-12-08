@@ -47,7 +47,7 @@ On a shared computer, use `spec17 report` or configure an assistant with [stdio]
 
 ## 4. Review a requirement change
 
-In a Git repository, make a small edit to a Markdown requirement. Open **Changes** in the dashboard and switch the requirements list to **Diff** to compare the wording. Select a requirement to see its test and code references.
+In a Git repository with a committed spec, make a small edit to a Markdown requirement and leave the edit uncommitted. Open **Changes** in the dashboard and switch the requirements list to **Diff** to compare the wording. Select a requirement to see its test and code references.
 
 For a branch comparison or the CLI equivalent, see [Review requirement changes](../usage/#review-requirement-changes).
 

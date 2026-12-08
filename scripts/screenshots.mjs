@@ -29,7 +29,8 @@ function edit(file, from, to) {
 }
 
 function breakThings() {
-  // API-02 edited, API-90 added (unimplemented), API-03 twice (spec issue), API-91 check-marked without a test
+  // API-02 edited (words removed and added), API-90 added (unimplemented), API-03 twice (spec issue), API-91 check-marked without a test
+  edit("specs/02-server.md", "answer 403 to an unknown", "reject with 403 any unknown");
   edit("specs/02-server.md", "(DNS rebinding).", "(DNS rebinding), and log each refused request without echoing its headers.");
   const api02 = readFileSync(join(root, "specs/02-server.md"), "utf8").split("\n").find((l) => l.startsWith("- **API-02**"));
   edit("specs/02-server.md", api02, `${api02}\n- **API-90** MUST — rate-limit \`/mcp\` per client so a runaway agent loop cannot starve the dashboard.`);
@@ -93,7 +94,7 @@ async function openBrowser(dir) {
   return { proc, send, evaluate, close: () => (ws.close(), proc.kill()) };
 }
 
-async function shoot(b, base, { url, theme, file, full }) {
+async function shoot(b, base, { url, theme, file, full, click, scroll, hide }) {
   const width = 1440;
   await b.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 2, mobile: false });
   await b.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] });
@@ -102,9 +103,17 @@ async function shoot(b, base, { url, theme, file, full }) {
   await sleep(1500); // the views fill from /mcp after load
   // Not part of the picture: the setup banner and the "!" on the gear are only there because the port is not the one in .mcp.json.
   await b.evaluate(`document.querySelector('[title="Hide until the message changes"]')?.click(); [...document.querySelectorAll('a[href="/settings"] *')].find((e) => e.textContent.trim() === "!")?.remove()`);
+  // press a button by its label (the Changes List/Diff switch), then scroll a section to the top, under the sticky header
+  if (click) await b.evaluate((label) => [...document.querySelectorAll("button")].find((e) => e.textContent.trim() === label)?.click(), click);
+  if (hide) await b.evaluate(`document.querySelectorAll(${JSON.stringify(hide)}).forEach((e) => e.remove())`);
+  if (scroll) {
+    await sleep(300);
+    await b.evaluate(`window.scrollTo(0, document.querySelector(${JSON.stringify(scroll)}).getBoundingClientRect().top + scrollY - (document.querySelector("header")?.offsetHeight ?? 0) - 8)`);
+  }
   await sleep(300);
   const height = full ? await b.evaluate("document.documentElement.scrollHeight") : 900;
-  const { data } = await b.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: !!full, clip: { x: 0, y: 0, width, height, scale: 1 } });
+  const y = full ? 0 : await b.evaluate("scrollY"); // the clip is in page coordinates
+  const { data } = await b.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: !!full, clip: { x: 0, y, width, height, scale: 1 } });
   writeFileSync(join(img, file), Buffer.from(data, "base64"));
   console.log(`wrote docs/static/img/${file}`);
 }
@@ -113,6 +122,7 @@ const SHOTS = [
   ...["light", "dark"].flatMap((theme) => [
     { url: "/", theme, file: `dashboard-${theme}.png`, full: true },
     { url: "/changes", theme, file: `changes-${theme}.png` },
+    { url: "/changes", theme, file: `changes-diff-${theme}.png`, click: "Diff", scroll: "details:has([id^=reqdiff-])", hide: "#reqdiff-API-03" }, // API-03's duplicate (a dashboard spec issue) is no edit
     { url: "/requirements/API-02", theme, file: `requirements-${theme}.png` },
     { url: "/requirements?view=graph", theme, file: `requirements-graph-${theme}.png` },
     { url: "/tests", theme, file: `tests-${theme}.png` },

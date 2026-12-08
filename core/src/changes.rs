@@ -1,5 +1,6 @@
 //! What changed: the working tree against a git ref, or one commit, down to the requirement lines the diff hits, and the commits
 //! that are not on a base branch. Evidence of edits, not of "done". Needs git; without it these say "not checked".
+use crate::approvals::Approval;
 use crate::report::{Analysis, Row, chars};
 use crate::scan::{Project, Spec, id_key};
 use indexmap::IndexMap;
@@ -405,6 +406,15 @@ pub struct ReqChange {
     pub effort: Option<String>,
     pub file: String,
     pub line: usize,
+    /// The approval state; only when the repo holds approval records.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub approval: Option<String>,
+    /// The deciding record, including its signature, as on a status row.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub approval_details: Option<Approval>,
+    /// How many comments name it; only when there are some.
+    #[serde(skip_serializing_if = "crate::report::is_zero", default)]
+    pub comments: usize,
     /// How it is touched: spec, test, src.
     pub changed: Vec<String>,
     pub notes: Vec<ReqNote>,
@@ -486,6 +496,15 @@ impl Analysis {
     /// The base-side text of a file, what the diff is against: the ref, or the first parent of an explained commit. Empty when the file is new.
     fn old_lines(&self, o: &ChangeOpts, f: &str) -> Vec<String> {
         self.p.git(&["show", &format!("{}:./{f}", o.base())]).map(|t| crate::scan::clean(&t).lines().map(str::to_owned).collect()).unwrap_or_default()
+    }
+
+    // (SCAN-45)
+    /// The IDs HEAD's version of the spec files changed in the working tree defines; `None` outside git or before the first commit.
+    pub(crate) fn head_spec_ids(&self) -> Option<HashSet<String>> {
+        if !self.p.has_head() { return None; }
+        let o = ChangeOpts::default();
+        let files = self.p.file_changes(&o).ok()?;
+        Some(self.spec_sides(&o, &files, &Kinds::of(&self.p))[0].keys().cloned().collect())
     }
 
     // (SCAN-41)
@@ -744,13 +763,14 @@ impl Analysis {
             // only a requirement whose spec lines changed carries its two sides
             let (before, after) = if changed.iter().any(|r| r == "spec") { (before.remove(id), after.remove(id)) } else { (None, None) };
             if self.s.contains_key(id) {
-                let Row { state, level, text, priority, effort, file, line, .. } = self.requirement_row(id);
-                return ReqChange { id: id.into(), deleted: false, state, level, text, priority, effort, file, line, changed, notes, before, after };
+                let Row { state, level, text, priority, effort, file, line, approval, comments, .. } = self.requirement_row(id);
+                return ReqChange { id: id.into(), deleted: false, state, level, text, priority, effort, file, line, approval: approval.as_ref().map(|a| a.state.clone()), approval_details: approval, comments, changed, notes, before, after };
             }
             let gone = mine.iter().find(|n| n.role == "spec" && n.action == "removed");
+            let approval = self.approval(id);
             ReqChange {
                 id: id.into(), deleted: gone.is_some(), state: if gone.is_some() { "deleted" } else { "unknown" }.into(), level: String::new(),
-                text: gone.and_then(|n| n.text.as_deref()).map(|t| self.bullet_text(t)).unwrap_or_default(), priority: None, effort: None, file: gone.map(|n| n.file.clone()).unwrap_or_default(), line: 0, changed, notes, before, after,
+                text: gone.and_then(|n| n.text.as_deref()).map(|t| self.bullet_text(t)).unwrap_or_default(), priority: None, effort: None, file: gone.map(|n| n.file.clone()).unwrap_or_default(), line: 0, approval: approval.as_ref().map(|a| a.state.clone()), approval_details: approval, comments: self.comments(id), changed, notes, before, after,
             }
         }).collect();
         let files = files.into_iter().filter_map(|f| {
@@ -825,7 +845,8 @@ impl Changes {
             out += &format!("  {:<8} {:<9} {:<5} {}{}\n", f.change, f.stage, f.kind, f.path, f.old_path.as_ref().map_or(String::new(), |o| format!(" (from {o})")));
         }
         for r in &self.requirements {
-            out += &format!("{} {:<8} {}:{} [changed: {}]  {}\n", r.id, r.state, r.file, r.line, r.changed.join(","), chars(&r.text, 100));
+            let approval = r.approval.as_ref().filter(|a| !matches!(a.as_str(), "approved" | "unapproved")).map_or(String::new(), |a| format!(" [approval: {a}]"));
+            out += &format!("{} {:<8} {}:{} [changed: {}]{approval}  {}\n", r.id, r.state, r.file, r.line, r.changed.join(","), chars(&r.text, 100));
             for n in &r.notes {
                 out += &format!("    {} {}: {}\n", n.role, n.action, n.file);
             }

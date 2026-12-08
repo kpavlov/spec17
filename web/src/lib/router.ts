@@ -3,12 +3,12 @@
 //   /code?path=RunSolo/RunSolo/A.swift&line=12
 //   /requirements/DOC-25?diff=1[&ref=…&commit=…&staged=1] the preview as a diff, in that comparison
 //   /overlap[?id=DOC-25]   /uncovered[?id=…]   /settings
-//   /changes[?staged=1&untracked=0&ref=main&commit=SHA&ws=1&ignored=1&all=1]      ?changed=1 on requirements, tests and modules: only what the working tree changed   ?reviewed=0 on requirements: only the unreviewed ones
+//   /changes[?staged=1&untracked=0&ref=main&commit=SHA&ws=1&ignored=1&all=1]      ?changed=1 on requirements, tests and modules: only what the working tree changed
 // File names go in the query, not the path, so a dev server never mistakes `x.md` or `A.swift` for a static file.
 export const TABS = ["dashboard", "changes", "requirements", "modules", "tests", "overlap", "uncovered", "settings"] as const;
 export type Tab = (typeof TABS)[number] | "code";
 
-export type Route = { tab: Tab; id?: string; file?: string; path?: string; line?: number; view?: string; state?: string; level?: string; priority?: string; effort?: string; q?: string; module?: string; requirementId?: string; changed?: string; reviewed?: string; staged?: string; untracked?: string; ref?: string; commit?: string; ws?: string; ignored?: string; all?: string; diff?: string };
+export type Route = { tab: Tab; id?: string; file?: string; path?: string; line?: number; view?: string; state?: string; level?: string; priority?: string; effort?: string; approval?: string; q?: string; module?: string; requirementId?: string; changed?: string; staged?: string; untracked?: string; ref?: string; commit?: string; ws?: string; ignored?: string; all?: string; diff?: string };
 
 export function parse(url: URL): Route {
   const [raw, second] = url.pathname.split("/").filter(Boolean).map(decodeURIComponent);
@@ -28,11 +28,11 @@ export function parse(url: URL): Route {
     level: p.get("level") ?? undefined,
     priority: p.get("priority") ?? undefined,
     effort: p.get("effort") ?? undefined,
+    approval: p.get("approval") ?? undefined,
     q: p.get("q") ?? undefined,
     module: p.get("module") ?? undefined,
     requirementId: tab === "tests" ? p.get("requirement_id") ?? undefined : undefined,
     changed: p.get("changed") ?? undefined,
-    reviewed: p.get("reviewed") ?? undefined,
     staged: p.get("staged") ?? undefined,
     untracked: p.get("untracked") ?? undefined,
     ref: p.get("ref") ?? undefined,
@@ -56,11 +56,11 @@ export function format(r: Route): string {
   put("level", r.level);
   put("priority", r.priority);
   put("effort", r.effort);
+  put("approval", r.approval);
   put("q", r.q);
   put("module", r.module);
   put("requirement_id", r.requirementId);
   put("changed", r.changed);
-  put("reviewed", r.reviewed);
   put("staged", r.staged);
   put("untracked", r.untracked);
   put("ref", r.ref);

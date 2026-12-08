@@ -20,7 +20,7 @@
 </script>
 
 <div class="bar req-toolbar">
-  <input name="filter" aria-label={onChanges ? "Search affected requirements" : "Search requirements"} placeholder="Search requirements…" title="Search by ID, text or file (/). Enter turns key:value words (state, level, priority, effort, changed, reviewed) into filters, e.g. state:none level:must" value={query} oninput={(e) => filter({ q: e.currentTarget.value })} onkeydown={(e) => e.key === "Enter" && !e.isComposing && applyQuery(e.currentTarget.value)} />
+  <input name="filter" aria-label={onChanges ? "Search affected requirements" : "Search requirements"} placeholder="Search requirements…" title="Search by ID, text or file (/). Enter turns key:value words (state, level, priority, effort, approval, changed) into filters, e.g. state:none level:must" value={query} oninput={(e) => filter({ q: e.currentTarget.value })} onkeydown={(e) => e.key === "Enter" && !e.isComposing && applyQuery(e.currentTarget.value)} />
   <FilterMenu active={activeReqFilters} disabled={!hasFilters} title={hasFilters ? "Filter requirements (F)" : "Nothing to filter by: every requirement has the same values"}>
     {#each facets as key}
       {@const values = selected(key)}

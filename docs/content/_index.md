@@ -11,6 +11,8 @@ Your coding agent says the feature is ready. What changed in the spec, and which
 
 The scan runs locally without an LLM. To link a test to a requirement, add its ID to the test, such as `[API-02]` in the test name. spec17 calls this a test tag. Test results still come from your test runner. An optional [CodeGraph index](usage/#codegraph) adds links from tests to the code they call.
 
+![The Changes view in Diff mode: an edited requirement with removed and added words, and two added requirements](img/changes-diff.png)
+
 ## Documentation
 
 - [Browse the CLI and dashboard reference](usage/)
