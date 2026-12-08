@@ -104,7 +104,7 @@ async function shoot(b, base, { url, theme, file, full, click, scroll, hide }) {
   // Not part of the picture: the setup banner and the "!" on the gear are only there because the port is not the one in .mcp.json.
   await b.evaluate(`document.querySelector('[title="Hide until the message changes"]')?.click(); [...document.querySelectorAll('a[href="/settings"] *')].find((e) => e.textContent.trim() === "!")?.remove()`);
   // press a button by its label (the Changes List/Diff switch), then scroll a section to the top, under the sticky header
-  if (click) await b.evaluate(`[...document.querySelectorAll("button")].find((e) => e.textContent.trim() === ${JSON.stringify(click)})?.click()`);
+  if (click) await b.evaluate((label) => [...document.querySelectorAll("button")].find((e) => e.textContent.trim() === label)?.click(), click);
   if (hide) await b.evaluate(`document.querySelectorAll(${JSON.stringify(hide)}).forEach((e) => e.remove())`);
   if (scroll) {
     await sleep(300);
