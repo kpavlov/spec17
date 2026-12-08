@@ -1,23 +1,14 @@
 # spec17
 
-**Requirements traceability for spec-driven development.** spec17 connects Markdown requirements to tagged tests, source code, and Git changes. Review what changed in the intended behavior, follow the evidence, and find gaps before you merge.
+**Requirements traceability for spec-driven development.** A pull request changes how retries should work. Which tests cover the new wording, and what code should you review? spec17 connects Markdown requirements to tagged tests, source citations, and Git changes so you can answer those questions before you merge.
+
+**[Try the sample project](https://spec17.dev/quickstart/#try-an-example)** · [Scan your own repository](#quickstart) · [Project website and docs](https://spec17.dev/)
 
 ![spec17 scans project files and an optional CodeGraph index. The CLI, dashboard, and MCP clients use the same scanner.](docs/static/img/overview.svg)
 
-[Quickstart](https://spec17.dev/quickstart/) · [Review changes in your repo](https://spec17.dev/usage/#review-requirement-changes) · [Try a sample project](https://spec17.dev/quickstart/#try-an-example)
-
 [![build](https://github.com/kpavlov/spec17/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/kpavlov/spec17/actions/workflows/build.yml) [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/kpavlov/spec17)
 
-## What spec17 does
-
-- **Review requirement changes in Git.** Compare your working tree, staged changes, or a commit with its baseline. See added, edited, and removed requirements, compare wording and metadata, and find requirements affected by changed tests or code. Inspect file diffs and commit history, and approve, reject or comment on requirements, recorded in git.
-- **Trace requirements and tests.** Follow a requirement ID from its Markdown definition to tagged test cases, source citations, and reference docs. Browse requirements, specs, tests, and modules even when you start with an existing repository.
-- **Find gaps in traceability.** Report requirements without tagged tests, unknown or retired IDs, dangling citations, and tags that need a closer look, such as those on disabled tests. Tags and citations record links. Test results come from your test runner.
-- **Explore dependencies and code.** Graph references between requirements and spot cycles. With an optional [CodeGraph index](https://spec17.dev/usage/#codegraph), follow tests to the code they call, browse module dependencies, and find declarations shared by multiple requirements or with no detected requirement evidence.
-- **Record requirement reviews.** Approve, reject, withdraw a decision or comment on requirement wording from the CLI, dashboard or an agent. See what changed since a decision. Teams that sign reviews can use `spec17 check-approvals` to find rejections, changes and approvals without a verified signature.
-- **Navigate the evidence.** Search and filter requirements by state, level, priority, effort, change type, or review state. Save dashboard views, share links to requirements, and jump to the relevant line in the file preview or your editor.
-- **Scan the repo you already have.** Detect spec locations and language profiles automatically. Read supported Markdown formats, including GitHub Spec Kit and OpenSpec. Use [`spec17.json` and ignore rules](https://spec17.dev/specs/#configuration) to customize where and how spec17 scans.
-- **Use the same local scanner from the CLI, dashboard, or a coding agent.** Get text or JSON from the CLI. Agents can search requirements, tests, and modules through [MCP over HTTP or stdio](https://spec17.dev/agents/), use the bundled spec-first skill, and open the dashboard in compatible MCP Apps clients. Run `spec17 doctor` to check setup. The scanner produces deterministic results and runs without an LLM.
+![Changes view in Diff mode: an edited requirement with removed and added words, and two added requirements](docs/static/img/changes-diff-light.png)
 
 ## Quickstart
 
@@ -29,20 +20,27 @@ brew install kpavlov/spec17/spec17
 spec17 --version
 ```
 
-From your project root, run `spec17` and open **Changes** to review requirement changes. Use `spec17 report` for a terminal summary of your requirements and their references.
+From a project with Markdown requirements, run the report to see which requirements have tagged tests or source citations.
 
 ```sh
-spec17
+spec17 report
 ```
 
-See the [Quickstart](https://spec17.dev/quickstart/) for the full walkthrough, including the [sample project](https://spec17.dev/quickstart/#try-an-example) and [development builds](https://spec17.dev/quickstart/#other-installation-options).
+Run `spec17` to open the dashboard. Select a requirement to see its references, or open **Changes** to review an edit against Git. Follow the [Quickstart](https://spec17.dev/quickstart/) for a walkthrough, or [try the sample project](https://spec17.dev/quickstart/#try-an-example) and see why one of its two requirements is flagged.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/static/img/changes-dark.png">
-  <img alt="Changes view listing edited requirements and source files" src="docs/static/img/changes-light.png">
-</picture>
+## What spec17 does
+
+- **Compare requirements in Git.** See what changed in the working tree, in staged changes, or in a commit. Review wording side by side and see which requirements are affected by changes to tests or code.
+- **Find the tests and code for a requirement.** Follow a Markdown requirement ID to tests tagged with that ID, source comments that cite it, and related docs.
+- **Spot missing or stale links.** Find requirements without tagged tests, references to unknown or retired IDs, and tags on disabled tests. Run your test suite to see what passes.
+- **Record review decisions in Git.** Approve, reject, withdraw a decision, or comment on the wording. See when the wording has changed since review. If your team signs reviews, use `spec17 check-approvals` to check them.
+- **Follow dependencies.** Graph links between requirements and spot cycles. With a [CodeGraph index](https://spec17.dev/usage/#codegraph), follow tests to the code they call and find code with no detected requirement links.
+- **Scan the repository you already have.** spec17 detects spec and test locations and reads Markdown formats including GitHub Spec Kit and OpenSpec. Use [configuration and ignore rules](https://spec17.dev/specs/#configuration) to adjust what it scans.
+- **Work in the CLI, dashboard, or your coding assistant.** Get text or JSON from the CLI, save filtered views and share requirement links in the dashboard, or query the project over [MCP](https://spec17.dev/agents/). All three use the same local scanner, which runs without an LLM.
 
 ## Documentation
+
+The full documentation is published at [spec17.dev](https://spec17.dev/).
 
 - [Install spec17 and scan a sample project](https://spec17.dev/quickstart/)
 - [Look up CLI commands, dashboard options, and CodeGraph setup](https://spec17.dev/usage/)

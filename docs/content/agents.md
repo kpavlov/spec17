@@ -69,7 +69,6 @@ Clients that support the [MCP Skills extension](https://modelcontextprotocol.io/
 | Inspect code | `search_modules`, `file`, `source`, `overlap`, `uncovered` |
 | Check setup or open the dashboard | `doctor`, `install_status`, `dashboard` |
 | Change setup | `codegraph`, `install`, `uninstall`, `module` |
-
 | Record reviews | `review` |
 
 Only the tools under **Change setup** and `review` can write files. `review` writes unsigned records labelled with the interface (below). For terminal commands, see the [CLI reference](../usage/).
