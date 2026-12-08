@@ -1,4 +1,4 @@
-//! `spec17 install` / `uninstall`: the skill ships inside the binary and is written to `<base>/skills/spec17/SKILL.md`.
+//! `spec17 install` / `uninstall`: the skills ship inside the binary and are written to `<base>/skills/<name>/SKILL.md`.
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
@@ -14,7 +14,20 @@ pub const FILES: [(&str, &str); 4] = [
     ("references/conflicts.md", include_str!("../../skills/spec17/references/conflicts.md")),
     ("references/config.md", include_str!("../../skills/spec17/references/config.md")),
 ];
-pub const SKILL: &str = FILES[0].1;
+/// The second skill: writing and changing requirements (API-30).
+pub const REQUIREMENTS_FILES: [(&str, &str); 2] = [
+    ("SKILL.md", include_str!("../../skills/spec17-requirements/SKILL.md")),
+    ("references/writing.md", include_str!("../../skills/spec17-requirements/references/writing.md")),
+];
+
+/// An embedded skill: its folder name and every file, by path inside the folder.
+pub struct Skill {
+    pub name: &'static str,
+    pub files: &'static [(&'static str, &'static str)],
+}
+
+// (SETUP-17)
+pub const SKILLS: [Skill; 2] = [Skill { name: NAME, files: &FILES }, Skill { name: "spec17-requirements", files: &REQUIREMENTS_FILES }];
 /// Written beside the skill on disk only, never listed in `FILES` (so never served as a skill resource): ignores the whole folder, itself included, so the installed copy stays out of git (SETUP-15).
 const GITIGNORE: (&str, &str) = (".gitignore", "*\n");
 
@@ -27,39 +40,45 @@ pub fn skills_dir(root: Option<&Path>, global: bool) -> Result<PathBuf, String> 
     Ok(base.join(".agents/skills"))
 }
 
-pub fn install(dir: &Path) -> Result<PathBuf, String> {
-    let d = dir.join(NAME);
-    for &(path, text) in FILES.iter().chain([&GITIGNORE]) {
-        let f = d.join(path);
-        let parent = f.parent().unwrap_or(&d);
-        if std::fs::read(&f).is_ok_and(|b| b == text.as_bytes()) {
-            continue; // unchanged: no write, so a no-op install works in a folder you cannot write
+/// Writes every skill; the `SKILL.md` path of each.
+pub fn install(dir: &Path) -> Result<Vec<PathBuf>, String> {
+    SKILLS.iter().map(|s| {
+        let d = dir.join(s.name);
+        for &(path, text) in s.files.iter().chain([&GITIGNORE]) {
+            let f = d.join(path);
+            let parent = f.parent().unwrap_or(&d);
+            if std::fs::read(&f).is_ok_and(|b| b == text.as_bytes()) {
+                continue; // unchanged: no write, so a no-op install works in a folder you cannot write
+            }
+            std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+            std::fs::write(&f, text).map_err(|e| format!("{}: {e}", f.display()))?;
         }
-        std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
-        std::fs::write(&f, text).map_err(|e| format!("{}: {e}", f.display()))?;
-    }
-    Ok(d.join("SKILL.md"))
+        Ok(d.join("SKILL.md"))
+    }).collect()
 }
 
 /// Removes only the files we wrote, and the folders that leaves empty: anything else the user put there stays.
-pub fn uninstall(dir: &Path) -> Result<Option<PathBuf>, String> {
-    let d = dir.join(NAME);
-    let f = d.join("SKILL.md");
-    let mut removed = false;
-    for &(path, _) in FILES.iter().chain([&GITIGNORE]) {
-        let p = d.join(path);
-        match std::fs::remove_file(&p) {
-            Ok(()) => removed = true,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return Err(format!("{}: {e}", p.display())),
+/// The `SKILL.md` path of each skill that had a file to remove.
+pub fn uninstall(dir: &Path) -> Result<Vec<PathBuf>, String> {
+    let mut gone = vec![];
+    for s in &SKILLS {
+        let d = dir.join(s.name);
+        let mut removed = false;
+        for &(path, _) in s.files.iter().chain([&GITIGNORE]) {
+            let p = d.join(path);
+            match std::fs::remove_file(&p) {
+                Ok(()) => removed = true,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(format!("{}: {e}", p.display())),
+            }
+        }
+        if removed {
+            let _ = std::fs::remove_dir(d.join("references")); // these fail (and are kept) when they still hold other files
+            let _ = std::fs::remove_dir(&d);
+            gone.push(d.join("SKILL.md"));
         }
     }
-    if !removed {
-        return Ok(None);
-    }
-    let _ = std::fs::remove_dir(d.join("references")); // these fail (and are kept) when they still hold other files
-    let _ = std::fs::remove_dir(&d);
-    Ok(Some(f))
+    Ok(gone)
 }
 
 pub enum McpChange {
@@ -357,15 +376,13 @@ struct StdioLaunch {
     args: Vec<String>,
 }
 
+/// Missing when no skill is there, current when every file of every skill is, else outdated (SETUP-17).
 fn skill_state(dir: &Path) -> SkillState {
-    let d = dir.join(NAME);
-    if !d.join("SKILL.md").exists() {
+    if !SKILLS.iter().any(|s| dir.join(s.name).join("SKILL.md").exists()) {
         return SkillState::Missing;
     }
-    match FILES.iter().chain([&GITIGNORE]).all(|(path, text)| std::fs::read_to_string(d.join(path)).is_ok_and(|t| t == *text)) {
-        true => SkillState::Current,
-        false => SkillState::Outdated,
-    }
+    let current = SKILLS.iter().all(|s| s.files.iter().chain([&GITIGNORE]).all(|(path, text)| std::fs::read_to_string(dir.join(s.name).join(path)).is_ok_and(|t| t == *text)));
+    if current { SkillState::Current } else { SkillState::Outdated }
 }
 
 fn mcp_state(entry: Option<&Value>, port: u16) -> McpState {
@@ -485,11 +502,12 @@ pub fn apply(root: Option<&Path>, global: bool, port: Option<u16>, only: Option<
     if only != Some(InstallPart::Mcp) {
         let dir = skills_dir(root, global)?;
         match port {
-            Some(_) => out.push(format!("skill  {}", install(&dir)?.display())),
-            None => out.push(match uninstall(&dir)? {
-                Some(f) => format!("skill  removed {}", f.display()),
-                None => format!("skill  not installed in {}", dir.display()),
-            }),
+            Some(_) => out.extend(install(&dir)?.iter().map(|f| format!("skill  {}", f.display()))),
+            None => {
+                let gone = uninstall(&dir)?;
+                out.extend(gone.iter().map(|f| format!("skill  removed {}", f.display())));
+                if gone.is_empty() { out.push(format!("skill  not installed in {}", dir.display())); }
+            }
         }
     }
     if only == Some(InstallPart::Skill) {
@@ -529,8 +547,10 @@ mod tests {
         for t in crate::ops::tools().iter() {
             assert!(tools.contains(&format!("| `{}` |", t.name)), "skills/spec17/references/tools.md does not list the `{}` tool", t.name);
         }
-        for (path, _) in &FILES[1..] {
-            assert!(SKILL.contains(&format!("]({path})")), "SKILL.md does not link to {path}");
+        for s in &SKILLS {
+            for (path, _) in &s.files[1..] {
+                assert!(s.files[0].1.contains(&format!("]({path})")), "{}/SKILL.md does not link to {path}", s.name);
+            }
         }
     }
 
@@ -541,27 +561,32 @@ mod tests {
         d
     }
 
-    #[doc = "[SETUP-01]"]
+    #[doc = "[SETUP-01, SETUP-17]"]
     #[test]
     fn embedded_skill_is_the_spec17_skill() {
-        assert!(SKILL.starts_with("---\nname: spec17\n"));
-        assert!(!SKILL.contains("python3") && !SKILL.contains(".py"), "no Python left in the skill");
+        assert!(FILES[0].1.starts_with("---\nname: spec17\n"));
+        assert!(REQUIREMENTS_FILES[0].1.starts_with("---\nname: spec17-requirements\n"));
+        assert!(!FILES[0].1.contains("python3") && !FILES[0].1.contains(".py"), "no Python left in the skill");
     }
 
-    #[doc = "[SETUP-01, SETUP-03]"]
+    #[doc = "[SETUP-01, SETUP-03, SETUP-17]"]
     #[test]
     fn install_is_idempotent_and_uninstall_keeps_foreign_files() {
         let dir = tmp("a").join(".agents/skills");
-        let f = install(&dir).unwrap();
-        assert_eq!(std::fs::read_to_string(&f).unwrap(), SKILL);
+        let fs = install(&dir).unwrap();
+        let f = fs[0].clone();
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), FILES[0].1);
+        assert_eq!(std::fs::read_to_string(&fs[1]).unwrap(), REQUIREMENTS_FILES[0].1);
+        assert!(dir.join("spec17-requirements/references/writing.md").is_file() && dir.join("spec17-requirements/.gitignore").is_file());
         install(&dir).unwrap();
         let tools = dir.join("spec17/references/tools.md");
         assert_eq!(std::fs::read_to_string(&tools).unwrap(), FILES[1].1);
         std::fs::remove_file(&f).unwrap(); // Retry after the entrypoint was already removed.
         std::fs::write(dir.join("spec17/notes.txt"), "mine").unwrap();
-        assert_eq!(uninstall(&dir).unwrap(), Some(f.clone()));
+        assert_eq!(uninstall(&dir).unwrap(), fs);
         assert!(!f.exists() && !tools.exists() && !dir.join("spec17/references").exists() && dir.join("spec17/notes.txt").exists());
-        assert_eq!(uninstall(&dir).unwrap(), None);
+        assert!(!dir.join("spec17-requirements").exists(), "the second skill's folder is left empty and removed");
+        assert!(uninstall(&dir).unwrap().is_empty());
     }
 
     #[doc = "[SETUP-15]"]
@@ -571,6 +596,7 @@ mod tests {
         install(&dir).unwrap();
         let ignore = dir.join("spec17/.gitignore");
         assert_eq!(std::fs::read_to_string(&ignore).unwrap(), "*\n");
+        assert_eq!(std::fs::read_to_string(dir.join("spec17-requirements/.gitignore")).unwrap(), "*\n");
         assert!(!FILES.iter().any(|(p, _)| *p == ".gitignore"), "the .gitignore must not be served as a skill file");
         std::fs::remove_file(&ignore).unwrap();
         let repo = tmp("gitignore-b");
@@ -586,7 +612,7 @@ mod tests {
         let dir = tmp("b");
         install(&dir).unwrap();
         uninstall(&dir).unwrap();
-        assert!(!dir.join("spec17").exists());
+        assert!(!dir.join("spec17").exists() && !dir.join("spec17-requirements").exists());
     }
 
     #[doc = "[SETUP-01]"]
@@ -752,7 +778,7 @@ mod tests {
         let d = tmp("readonly");
         add_mcp(&d, 1234).unwrap();
         install(&d).unwrap();
-        let paths: Vec<String> = ["", "spec17", "spec17/references"].map(String::from).into_iter().chain(FILES.iter().chain([&GITIGNORE]).map(|(p, _)| format!("spec17/{p}"))).collect();
+        let paths: Vec<String> = ["", "spec17", "spec17/references"].map(String::from).into_iter().chain(FILES.iter().chain([&GITIGNORE]).map(|(p, _)| format!("spec17/{p}"))).chain(["spec17-requirements", "spec17-requirements/references"].map(String::from)).chain(REQUIREMENTS_FILES.iter().chain([&GITIGNORE]).map(|(p, _)| format!("spec17-requirements/{p}"))).collect();
         let ro = |mode| paths.iter().for_each(|p| std::fs::set_permissions(d.join(p), std::fs::Permissions::from_mode(mode)).unwrap());
         ro(0o555);
         let (same, absent, skill) = (add_mcp(&d, 1234), remove_codegraph(&d), install(&d));

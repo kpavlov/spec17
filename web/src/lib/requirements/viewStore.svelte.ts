@@ -1,7 +1,7 @@
 // (WEB-71, WEB-52) saved views, one record per repo in IndexedDB. Where storage is blocked they last for the session.
 import { db, run, update } from "$lib/db.svelte";
 import { nav, navigate } from "$lib/nav.svelte";
-import { putView, viewQuery, VIEW_KEYS, type SavedView } from "$lib/requirements/views";
+import { putView, viewQuery, viewRoute, type SavedView } from "$lib/requirements/views";
 
 export const saved = $state<{ list: SavedView[] }>({ list: [] });
 
@@ -51,5 +51,5 @@ export const deleteView = (name: string) => change((list) => list.filter((v) => 
 /** Replaces the search and filters; on the view's own tab the rest of the page (the open requirement, the compare scope) stays. */
 export function applyView(v: SavedView) {
   const base = nav.route.tab === v.tab && !nav.inDocs ? nav.route : { tab: v.tab };
-  navigate({ ...base, ...Object.fromEntries(VIEW_KEYS.map((k) => [k, undefined])), ...v.query });
+  navigate({ ...base, ...viewRoute(v.query) });
 }

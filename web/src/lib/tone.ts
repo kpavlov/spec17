@@ -44,3 +44,51 @@ export const STATE_HINT: Record<string, string> = {
   later: "Marked later or deferred",
   ref: "Reference document, never due",
 };
+
+// (WEB-83) a human review of the wording: a record in .spec17/reviews, a claim and not proof. approved is green, a change awaiting a review amber, rejected red
+// signed and commented are not states: a row has its state plus these when they hold (the server's `approval` filter)
+export const APPROVALS = ["approved", "changed", "rejected", "unapproved", "removed", "signed", "commented"];
+export const approvalTone: Record<string, Tone> = { approved: "ok", changed: "warn", rejected: "bad", unapproved: "muted", removed: "muted", signed: "ok", commented: "accent" };
+export const approvalIcon = { approved: "check-circle", changed: "rescan", rejected: "x-circle", removed: "trash" } as const;
+export const APPROVAL_HINT: Record<string, string> = {
+  approved: "Approved as it reads now",
+  changed: "Reads differently than when it was approved",
+  rejected: "The wording was rejected",
+  unapproved: "No review recorded",
+  removed: "Approved, then removed from the specs",
+  signed: "The deciding record is signed (verified or not: the signature is in its tooltip)",
+  commented: "Has comments",
+};
+// Status rows carry the record in approval, Changes rows carry it in approval_details.
+export type ApprovalRecord = { state: string; at?: string; by?: string; via?: string; signature?: string; signer?: string; signoff?: { method?: string; client?: { name?: string; version?: string } } };
+// (WEB-83) what a record's signature says: only `verified` is evidence of who decided, the rest are claims
+export const SIGNATURE_HINT: Record<string, string> = {
+  verified: "Signed by a key that git's gpg.ssh.allowedSignersFile trusts",
+  unverified: "Signed, but there is no trusted signers file (or ssh-keygen) to check it with",
+  unsigned: "Not signed: a claim anyone who can write the repo could make",
+  invalid: "The signature does not check out: the record was edited, or its key is not trusted",
+};
+export const approvalState = (a?: ApprovalRecord | string): string | undefined => (typeof a === "string" ? a : a?.state);
+// (WEB-86) the values a row answers to in the Approval facet: its state, plus signed (verified or unverified) and commented; a reference has none
+export const approvalValues = (r: { state?: string; approval?: ApprovalRecord | string; approval_details?: ApprovalRecord; comments?: number }): (string | null)[] => {
+  if (r.state === "ref") return []; // a reference is never due a review: not even "Not set"
+  const approval = r.approval_details ?? r.approval;
+  const signature = typeof approval === "object" ? approval.signature : undefined;
+  return [approvalState(approval) ?? null, ...(signature === "verified" || signature === "unverified" ? ["signed"] : []), ...(r.comments ? ["commented"] : [])];
+};
+// the tooltip: the decision and who recorded it, as the record claims (`via mcp (claude-code 2.1)`) and its signature
+type Recorded = Pick<ApprovalRecord, "by" | "via" | "at" | "signature" | "signer" | "signoff">;
+const recordedBy = (a: Recorded) => `Recorded by ${a.by} via ${a.signoff?.method || a.via}${a.signoff?.client?.name ? ` (${a.signoff.client.name}${a.signoff.client.version ? " " + a.signoff.client.version : ""})` : ""} at ${a.at}`;
+const signedAs = (a: Recorded) => (a.signature ? `Signature: ${a.signature}${a.signer ? ` as ${a.signer}` : ""} — ${SIGNATURE_HINT[a.signature] ?? ""}` : "");
+export const approvalTitle = (a: ApprovalRecord | string): string => {
+  const state = approvalState(a)!, hint = APPROVAL_HINT[state];
+  const by = typeof a === "string" || !a.by ? "" : `. ${recordedBy(a)}`;
+  const sig = typeof a === "string" ? "" : a.signature ? `. ${signedAs(a)}` : "";
+  return `Approval: ${state}${hint ? " — " + hint : ""}${by}${sig}`;
+};
+// (WEB-88) one entry of a requirement's review history (`trace.reviews`): approve, reject and unapprove (a withdrawal) pin wording, a comment decides nothing
+export type ReviewRecord = Recorded & { decision: string; note: string; current: boolean };
+export const reviewTone: Record<string, Tone> = { approve: "ok", reject: "bad", unapprove: "muted", comment: "accent" };
+// the record keeps `unapprove`; the history says what it did
+export const reviewLabel = (decision: string): string => (decision === "unapprove" ? "withdrew" : decision);
+export const reviewTitle = (r: ReviewRecord): string => `${recordedBy(r)}. ${signedAs(r)}${r.current ? "" : ". It was about earlier wording"}`;

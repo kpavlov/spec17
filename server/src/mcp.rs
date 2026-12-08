@@ -11,27 +11,28 @@ use serde_json::{Value, json};
 /// How often a subscription looks for a change.
 const POLL: std::time::Duration = std::time::Duration::from_secs(1);
 const UI_URI: &str = "ui://spec17/dashboard";
-const SKILL_URI: &str = "skill://spec17/SKILL.md";
 use ops::{JSON_MIME, SCHEMA_MIME, TEXT_MIME};
 const UI_MIME: &str = "text/html;profile=mcp-app";
 
 #[derive(Clone)]
 struct Mcp(AppState);
 
-fn skill_uri(path: &str) -> String {
-    format!("skill://spec17/{path}")
+fn skill_uri(name: &str, path: &str) -> String {
+    format!("skill://{name}/{path}")
 }
 
-// (API-25) The skill is embedded, so its entry is parsed and hashed once.
-fn skill_entry() -> Result<Skill, ErrorData> {
-    static ENTRY: std::sync::LazyLock<Result<Skill, String>> = std::sync::LazyLock::new(|| {
-        let frontmatter = skill::SKILL.strip_prefix("---\n").and_then(|s| s.find("\n---\n").map(|end| &s[..=end]))
-            .ok_or("invalid skill frontmatter")?;
-        let frontmatter = yaml_serde::from_str(frontmatter).map_err(|e| format!("invalid skill frontmatter: {e}"))?;
-        let files = skill::FILES.iter().map(|(path, text)| SkillResource::from_bytes(skill_uri(path), text.as_bytes())).collect();
-        Ok(Skill::new(SKILL_URI, frontmatter, SkillResources::Files(files)))
+// (API-25, API-30) The skills are embedded, so each entry is parsed and hashed once.
+fn skill_entries() -> Result<&'static [Skill], ErrorData> {
+    static ENTRIES: std::sync::LazyLock<Result<Vec<Skill>, String>> = std::sync::LazyLock::new(|| {
+        skill::SKILLS.iter().map(|s| {
+            let frontmatter = s.files[0].1.strip_prefix("---\n").and_then(|t| t.find("\n---\n").map(|end| &t[..=end]))
+                .ok_or(format!("invalid frontmatter in {}", s.name))?;
+            let frontmatter = yaml_serde::from_str(frontmatter).map_err(|e| format!("invalid frontmatter in {}: {e}", s.name))?;
+            let files = s.files.iter().map(|(path, text)| SkillResource::from_bytes(skill_uri(s.name, path), text.as_bytes())).collect();
+            Ok(Skill::new(skill_uri(s.name, "SKILL.md"), frontmatter, SkillResources::Files(files)))
+        }).collect()
     });
-    ENTRY.clone().map_err(|e| ErrorData::internal_error(e, None))
+    ENTRIES.as_deref().map_err(|e| ErrorData::internal_error(e.clone(), None))
 }
 
 // (API-24)
@@ -44,9 +45,43 @@ fn identified(meta: &mut Option<MetaObject>) {
     meta.get_or_insert_default().insert("io.modelcontextprotocol/serverInfo".into(), json!(implementation()));
 }
 
+/// A tool's result as MCP carries it.
+fn finished(r: Result<(String, Value), ops::ToolError>) -> CallToolResult {
+    let mut res = match r {
+        // (API-09) the readable text first, then the structured result serialized, as 2026-07-28 asks of structured tools
+        Ok((text, data)) => {
+            let mut res = CallToolResult::success(vec![ContentBlock::text(text), ContentBlock::text(data.to_string())]);
+            res.structured_content = Some(data);
+            res
+        }
+        Err(e) => CallToolResult::error(vec![ContentBlock::text(e.to_string())]),
+    };
+    identified(&mut res.meta);
+    res
+}
+
 impl Mcp {
+    // (API-28, API-29) Over MCP `review` writes an unsigned record; what is known of the caller is a label (`via`, `signoff`), not a guard.
+    // `sign` is honoured for the dashboard only: UX, not security (any client can send the header), so an agent does not trigger a passphrase or touch prompt.
+    fn review_gate(ctx: &RequestContext<RoleServer>, args: &Value) -> Result<ops::Gate, ops::ToolError> {
+        let header = |name: &str| ctx.extensions.get::<axum::http::request::Parts>().and_then(|p| p.headers.get(name)).and_then(|v| v.to_str().ok()).map(str::to_owned);
+        // the browser sets Sec-Fetch-Site itself, so it tells the dashboard's own page from other callers; any client can send the same header, so it only labels the record
+        if header("sec-fetch-site").as_deref() == Some("same-origin") {
+            // no user agent: it would put the reviewer's OS and browser into every committed record
+            return Ok(ops::Gate { via: "dashboard", signoff: json!({"method": "dashboard"}), sign: args["sign"].as_bool().unwrap_or(false) });
+        }
+        if args["sign"].as_bool() == Some(true) {
+            return Err("signing is for the person at the dashboard or CLI: run `spec17 approve --sign …` (or reject, unapprove, comment)".into());
+        }
+        let mut signoff = json!({"method": "mcp"});
+        if let Some(c) = ctx.client_info() {
+            signoff["client"] = json!({"name": c.name, "version": c.version});
+        }
+        Ok(ops::Gate { via: "mcp", signoff, sign: false })
+    }
+
     async fn read(&self, request: ReadResourceRequestParams) -> Result<ReadResourceResult, ErrorData> {
-        if let Some((_, text)) = skill::FILES.iter().find(|(path, _)| skill_uri(path) == request.uri) {
+        if let Some((_, text)) = skill::SKILLS.iter().flat_map(|s| s.files.iter().map(move |f| (s.name, f))).find(|(name, (path, _))| skill_uri(name, path) == request.uri).map(|(_, f)| f) {
             return Ok(ReadResourceResult::new(vec![ResourceContents::text(*text, request.uri.as_str()).with_mime_type("text/markdown")]));
         }
         if request.uri.starts_with("skill://") {
@@ -83,16 +118,16 @@ impl ServerHandler for Mcp {
         if request.is_some_and(|params| params.cursor.is_some()) {
             return Err(ErrorData::invalid_params("invalid skill cursor", None));
         }
-        let mut r = ListSkillsResult::with_all_items(vec![skill_entry()?]);
+        let mut r = ListSkillsResult::with_all_items(skill_entries()?.to_vec());
         identified(&mut r.meta);
         Ok(r)
     }
 
     async fn get_skill(&self, request: GetSkillRequestParams, _: RequestContext<RoleServer>) -> Result<GetSkillResult, ErrorData> {
-        if request.uri != SKILL_URI {
+        let Some(entry) = skill_entries()?.iter().find(|s| s.uri == request.uri) else {
             return Err(ErrorData::invalid_params("unknown skill", None));
-        }
-        let mut r = GetSkillResult::new(skill_entry()?);
+        };
+        let mut r = GetSkillResult::new(entry.clone());
         identified(&mut r.meta);
         Ok(r)
     }
@@ -121,25 +156,22 @@ impl ServerHandler for Mcp {
         Ok(r)
     }
 
-    async fn call_tool(&self, request: CallToolRequestParams, _: RequestContext<RoleServer>) -> Result<CallToolResponse, ErrorData> {
+    async fn call_tool(&self, request: CallToolRequestParams, ctx: RequestContext<RoleServer>) -> Result<CallToolResponse, ErrorData> {
         // (API-04) an unknown tool is a protocol error, not a tool result
         if !ops::tools().iter().any(|t| t.name == request.name) {
             return Err(ErrorData::invalid_params(format!("unknown tool {}", request.name), None));
         }
         let args = Value::Object(request.arguments.unwrap_or_default());
         let (root, dash, name, port) = (self.0.root.clone(), self.0.dashboard.clone(), request.name.to_string(), self.0.mcp_port);
-        let r = tokio::task::spawn_blocking(move || ops::call(root.as_deref(), &name, &args, &dash, port)).await.map_err(|e| ErrorData::internal_error(e.to_string(), None))?;
-        let mut res = match r {
-            // (API-09) the readable text first, then the structured result serialized, as 2026-07-28 asks of structured tools
-            Ok((text, data)) => {
-                let mut res = CallToolResult::success(vec![ContentBlock::text(text), ContentBlock::text(data.to_string())]);
-                res.structured_content = Some(data);
-                res
-            }
-            Err(e) => CallToolResult::error(vec![ContentBlock::text(e.to_string())]),
+        let gate = match (name == "review").then(|| Self::review_gate(&ctx, &args)).transpose() {
+            Ok(g) => g,
+            Err(e) => return Ok(finished(Err(e)).into()),
         };
-        identified(&mut res.meta);
-        Ok(res.into())
+        let r = tokio::task::spawn_blocking(move || match &gate {
+            Some(g) => ops::call_as(g, root.as_deref(), &name, &args, &dash, port),
+            None => ops::call(root.as_deref(), &name, &args, &dash, port),
+        }).await.map_err(|e| ErrorData::internal_error(e.to_string(), None))?;
+        Ok(finished(r).into())
     }
 
     async fn list_resources(&self, _: Option<PaginatedRequestParams>, _: RequestContext<RoleServer>) -> Result<ListResourcesResult, ErrorData> {
@@ -157,8 +189,9 @@ impl ServerHandler for Mcp {
             r
         };
         let mut all = vec![Resource::new(UI_URI, "spec17 dashboard").with_description("Spec-driven status dashboard (MCP Apps)").with_mime_type(UI_MIME)];
-        let skill = skill_entry()?;
-        all.push(Resource::new(SKILL_URI, skill.frontmatter.name).with_description(skill.frontmatter.description).with_mime_type("text/markdown"));
+        for skill in skill_entries()? {
+            all.push(Resource::new(skill.uri.clone(), skill.frontmatter.name.clone()).with_description(skill.frontmatter.description.clone()).with_mime_type("text/markdown"));
+        }
         for tool in ops::VIEW_TOOLS {
             all.push(Resource::new(format!("spec17://{tool}"), format!("spec17 {tool}")).with_description(ops::tool_description(tool)).with_mime_type(TEXT_MIME));
         }

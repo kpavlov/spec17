@@ -16,6 +16,9 @@
   const directReqs = $derived(data.directReqs);
   const sum = (key: string) => (modules?.modules ?? []).reduce((n: number, m: any) => n + m[key], 0);
   const noTestN = $derived(directReqs.filter((r: any) => r.state === "none" || r.state === "src-only").length);
+  // (WEB-87) only when the repo holds approval records
+  const approvals = $derived(report?.approvals);
+  const awaiting = $derived(approvals ? approvals.changed + approvals.rejected + approvals.unapproved + approvals.removed.length : 0);
   const groups = $derived(report ? problemGroups(report.problems) : []);
   const CHANGES = ["added", "modified", "renamed", "deleted"];
   const tallyBy = (files: any[]) => CHANGES.map((c) => [c, files.filter((f) => f.change === c).length] as const).filter(([, n]) => n);
@@ -57,6 +60,7 @@
 </section>
 {/if}
 {#if !report.index}<p class="note-line muted">No CodeGraph index: test-to-code links and uncovered code are not checked.</p>{/if}
+{#each approvals?.notes ?? [] as n}<p class="note-line" data-tone="warn">Approval records: {n}</p>{/each}
 <!-- (WEB-67) errors open, warnings collapsed; nothing here when the scan finds no problem -->
 {#snippet ids(list: string[])}<p class="ids">{#each list as id}<ReqLink {id} to={req(id)} />{/each}</p>{/snippet}
 {#snippet what()}<p class="muted"><a href="{docs}/specs/#tests-and-citations" target="_blank" rel="noopener noreferrer">What these mean</a></p>{/snippet}
@@ -87,6 +91,17 @@
   </Section>
 {/each}
 
+{#if awaiting}
+  <Section id="dashboard-approvals" title="Awaiting decision" count={awaiting} tone="warn">
+    <ul>
+      {#if approvals.changed}<li><a href={u({ tab: "requirements", approval: "changed" })}>{plural(approvals.changed, "requirement")} changed since approval</a></li>{/if}
+      {#if approvals.rejected}<li><a href={u({ tab: "requirements", approval: "rejected" })}>{approvals.rejected} rejected</a></li>{/if}
+      {#if approvals.unapproved}<li><a href={u({ tab: "requirements", approval: "unapproved" })}>{approvals.unapproved} with no decision yet</a></li>{/if}
+      {#if approvals.removed.length}<li>{plural(approvals.removed.length, "requirement")} removed after approval: {#each approvals.removed as r}<ReqLink id={r.id} to={req(r.id)} />{" "}{/each}</li>{/if}
+    </ul>
+    <p class="muted">A record of a review, not proof that anything is implemented.</p>
+  </Section>
+{/if}
 {#if changes}
   <Section id="dashboard-changes" title="Changes" count={changes.files.length} tone={changes.files.length ? "accent" : undefined}>
     {#if !changes.files.length}<p class="muted">Working tree clean: nothing to compare with HEAD.</p>
@@ -131,7 +146,7 @@
   .meter i { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
   .facts { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 14px 0 0; font-size: var(--text-sm); }
   .facts a { min-height: 24px; }
-  b[data-tone] { color: var(--tone); }
+  b[data-tone], .note-line[data-tone] { color: var(--tone); }
   h3 { margin: 0 0 6px; font-size: var(--text-body); }
   .ids { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 0; }
 </style>

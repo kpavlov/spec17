@@ -1,11 +1,12 @@
 // (WEB-52) Per-repo UI state in IndexedDB: the same dashboard origin can serve different roots, so every record is keyed by the root.
-// `db.root` is null until the server has said which root this is (loadReviewed sets it); readers wait for it.
+// `db.root` is null until the server has said which root this is (`load` sets it); readers wait for it.
 // `db.broken` names the failure while a reset would fix it (WEB-72).
 import { resettable } from "$lib/dbError";
 
 export const db = $state<{ root: string | null; broken: string }>({ root: null, broken: "" });
 
-const STORES = ["reviewed", "collapsed", "views"];
+// shortcut: an old "reviewed" store stays unused in existing databases; drop it at the next version bump
+const STORES = ["collapsed", "views"];
 // Each call opens and closes its own connection: an open one would block the upgrade in another tab, which then never settles.
 export const run = <T>(store: string, mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest<T>) =>
   new Promise<T>((ok, reject) => {

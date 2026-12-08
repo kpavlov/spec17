@@ -9,7 +9,6 @@
   import { writeValues } from "$lib/requirements/filters";
   import { stored, save } from "$lib/store";
   import { db, deleteDb } from "$lib/db.svelte";
-  import { storeReviewed } from "$lib/reviewed.svelte";
   import { storeViews } from "$lib/requirements/viewStore.svelte";
   import Header from "$lib/layout/Header.svelte";
   import Sidebar from "$lib/layout/Sidebar.svelte";
@@ -57,10 +56,9 @@
   // (WEB-72) offered only: nothing is deleted before the user agrees
   let resetNote = $state("");
   async function resetStorage() {
-    if (!confirm("Reset spec17's browser storage for this address?\n\nThis deletes the reviewed marks, collapsed groups and saved views of every repository opened here. The reviewed marks and views this tab holds are stored again. Your files are not touched.")) return;
+    if (!confirm("Reset spec17's browser storage for this address?\n\nThis deletes the collapsed groups and saved views of every repository opened here. The saved views this tab holds are stored again. Your files are not touched.")) return;
     try {
       await deleteDb(() => (resetNote = "Close the other spec17 tabs to finish the reset."));
-      storeReviewed();
       storeViews();
       resetNote = "";
     } catch (e: any) { resetNote = `The reset failed (${e?.message ?? e}). Clear this site's data in the browser instead.`; }
@@ -86,7 +84,7 @@
         queueMicrotask(() => document.querySelector<HTMLInputElement>("input[name=filter]")?.focus());
       } else if (onReqs && e.key.toLowerCase() === "f" && filters.hasFilters) {
         e.preventDefault(); openFilterMenu();
-      } else if (onReqs && document.querySelector(".req-toolbar .filter-toggle") && /^[0-7slpecr]$/i.test(e.key)) {
+      } else if (onReqs && document.querySelector(".req-toolbar .filter-toggle") && /^[0-7slpeacm]$/i.test(e.key)) {
         const k = e.key.toLowerCase();
         const field = facets.find((key) => facetShortcuts[key].toLowerCase() === k);
         if (k === "0") navigate({ ...route, ...clearReqFilters });
@@ -217,7 +215,7 @@
 
 {#if db.broken}
   <p class="banner" role="alert">
-    <span>{resetNote || `The browser storage for reviewed marks, collapsed groups and saved views cannot be used (${db.broken}), so changes to them may not be kept. Resetting it deletes what it holds.`}</span>
+    <span>{resetNote || `The browser storage for collapsed groups and saved views cannot be used (${db.broken}), so changes to them may not be kept. Resetting it deletes what it holds.`}</span>
     <span class="grow"></span>
     <button onclick={resetStorage}>Reset storage…</button>
   </p>

@@ -1,9 +1,10 @@
 //! Analysis of a repo and its three views: the whole-project `Report`, the per-requirement `Status`, one requirement's `Trace`.
 //! Each view is a serde struct (for `--json`, the API and MCP) with a `text()` for the terminal and MCP.
 use crate::codegraph::Graph;
+use crate::approvals::{Approval, ApprovalSummary, Approvals, Review};
 use crate::changes::{ChangeOpts, roles_of};
 use crate::coverage::{OverlapRow, Uncovered};
-use crate::scan::{Issue, Project, Ref, Refs, Spec, id_key, ranges, sorted_ids, stem};
+use crate::scan::{Issue, Project, Ref, Refs, Spec, digest, id_key, ranges, sorted_ids, stem};
 use indexmap::IndexMap;
 use serde::Serialize;
 use std::{
@@ -26,6 +27,8 @@ pub struct Analysis {
     pub links: Option<Links>,
     /// Who links to each ID with `[ID](path.md)`.
     pub linked: Refs,
+    /// The reviews recorded in `.spec17/reviews`.
+    pub approvals: Approvals,
 }
 
 /// The first `n` characters; `…` marks that something was cut. (SCAN-43)
@@ -48,12 +51,13 @@ impl Analysis {
         s.extend(docs.into_iter().map(|d| (d.id.clone(), d)));
         p.check_refs(&s, &mut issues);
         let (t, c) = (p.tests(), p.sources());
+        let approvals = Approvals::load(&p);
         let state = s.iter().map(|(i, sp)| (i.clone(), if !sp.mark.is_empty() { sp.mark.clone() } else if t.contains_key(i) { "tested".into() } else if c.contains_key(i) { "src-only".into() } else { "none".into() })).collect();
         let (graph, graph_note) = match p.take_graph() {
             Ok(g) => (g, None),
             Err(e) => (None, Some(e.to_string())),
         };
-        let mut a = Analysis { p, s, t, c, issues, state, graph, graph_note, links: None, linked };
+        let mut a = Analysis { p, s, t, c, issues, state, graph, graph_note, links: None, linked, approvals };
         if let Some(g) = &a.graph {
             match g.code_links(&a.t, &|f| a.p.is_src_path(f) && !a.p.is_test_only(f), &|f| a.p.is_test_path(f)) {
                 Ok(l) => a.links = Some(l),
@@ -106,6 +110,9 @@ impl Analysis {
             line: s.line,
             level: s.level.clone(),
             text: s.text.clone(),
+            digest: digest(s),
+            approval: self.approval(i),
+            comments: self.comments(i),
             priority: s.priority.clone(),
             effort: s.effort.clone(),
             references: self.p.rx.mention.captures_iter(&s.text).map(|m| m[1].to_string()).filter(|id| self.s.contains_key(id)).collect::<BTreeSet<_>>().into_iter().collect(), // (WEB-47)
@@ -122,6 +129,10 @@ impl Analysis {
     }
 }
 
+pub(crate) fn is_zero(n: &usize) -> bool {
+    *n == 0
+}
+
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 pub struct Row {
     pub id: String,
@@ -130,6 +141,14 @@ pub struct Row {
     pub line: usize,
     pub level: String,
     pub text: String,
+    /// `sha256:` of the ID, level and text (SCAN-44): what an approval pins.
+    pub digest: String,
+    /// The approval state; only when the repo holds approval records.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub approval: Option<Approval>,
+    /// How many comments name it; only when there are some.
+    #[serde(skip_serializing_if = "is_zero", default)]
+    pub comments: usize,
     pub priority: Option<String>,
     pub effort: Option<String>,
     pub references: Vec<String>,
@@ -192,6 +211,9 @@ pub struct Report {
     pub dangling_sources: Vec<String>,
     pub overlaps: Vec<OverlapRow>,
     pub uncovered: Option<Uncovered>,
+    /// Only when the repo holds approval records (or an unreadable one).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub approvals: Option<ApprovalSummary>,
 }
 
 impl Analysis {
@@ -251,6 +273,7 @@ impl Analysis {
             dangling_sources: ds,
             overlaps,
             uncovered,
+            approvals: self.approval_summary(),
         }
     }
 }
@@ -280,6 +303,9 @@ impl Report {
         ));
         let probs: Vec<String> = self.problems.iter().map(|(k, v)| format!("{} {v}", k.replace('_', " "))).collect();
         o.push_str(&format!("problems: {} | total {}\n", probs.join(" | "), self.total_problems));
+        if let Some(s) = &self.approvals {
+            o.push_str(&s.text());
+        }
         // (SCAN-28)
         if self.requirements + self.refs == 0 {
             o.push_str("note: no specs found, so there is nothing to measure yet: draft requirements with the user first (`spec17 doctor` says where spec17 looks and what a requirement line is)\n");
@@ -349,6 +375,12 @@ pub struct StatusOpts {
     pub done: bool,
     pub unproven: bool,
     pub issues: bool,
+    /// Only requirements with one of these approval values (`approvals::APPROVAL_VALUES`: a state, `signed`, `commented`). Empty: any.
+    pub approval: Vec<String>,
+    /// Only requirements whose deciding record has one of these signature statuses (verified, unverified, unsigned, invalid). Empty: any.
+    pub signature: Vec<String>,
+    /// Only requirements that fail verification: rejected, changed since approval, or approved without a verified signature.
+    pub verify: bool,
     /// low | medium | high
     pub effort: String,
 }
@@ -405,12 +437,18 @@ impl Analysis {
             return Err("spec17: no requirement matches --spec/--prefix".into());
         }
         ids.sort_by_key(|i| id_key(i));
-        let listing = o.all || o.missing || o.issues || o.reference().is_some() || o.built || o.done || o.unproven;
+        let listing = o.all || o.missing || o.issues || !o.approval.is_empty() || !o.signature.is_empty() || o.verify || o.reference().is_some() || o.built || o.done || o.unproven;
         let issue_ids: HashSet<&str> = self.issues.iter().map(|x| x.id.as_str()).collect();
         let notes = match o.reference() {
             Some(r) => self.change_notes(&ChangeOpts { reference: r.into(), staged: o.staged, no_untracked: o.no_untracked, ignore_whitespace: o.ignore_whitespace, ..Default::default() })?,
             None => vec![],
         };
+        if let Some(bad) = o.approval.iter().find(|s| !crate::approvals::APPROVAL_VALUES.contains(&s.as_str())) {
+            return Err(format!("approval: {bad} is not {}", crate::approvals::APPROVAL_VALUES.join(", ")));
+        }
+        if let Some(bad) = o.signature.iter().find(|s| !crate::approvals::SIGNATURES.contains(&s.as_str())) {
+            return Err(format!("signature: {bad} is not {}", crate::approvals::SIGNATURES.join(", ")));
+        }
         let mut rows = vec![];
         if listing {
             for i in &ids {
@@ -418,6 +456,10 @@ impl Analysis {
                 let mut row = self.requirement_row(i);
                 if o.missing && !matches!(self.state[i].as_str(), "src-only" | "none") { continue; }
                 if o.issues && !issue_ids.contains(i.as_str()) { continue; }
+                // (SCAN-46) without records everything is unapproved; (SCAN-50) any value of the set matches
+                if !o.approval.is_empty() && !crate::approvals::approval_values(row.approval.as_ref(), row.comments).iter().any(|v| o.approval.iter().any(|s| s == v)) { continue; }
+                if !o.signature.is_empty() && !o.signature.iter().any(|s| *s == row.approval.as_ref().map_or("", |a| a.signature.as_str())) { continue; }
+                if o.verify && !row.approval.as_ref().is_some_and(|a| a.fails_verify()) { continue; }
                 if o.built && !row.built { continue; }
                 if (o.done || o.unproven) && !row.done { continue; }
                 if o.unproven && matches!(verdict, "ok" | "unchecked") { continue; }
@@ -478,6 +520,7 @@ impl Status {
                 let mut flags = String::new();
                 if !r.changed.is_empty() { flags += &format!(" [changed: {}]", r.changed.join(",")); }
                 if r.built { flags += &format!(" [built?: {} tests, {} src]", r.tests.len(), r.cites.len()); }
+                if let Some(a) = r.approval.as_ref().filter(|a| a.state != "unapproved" && (a.state != "approved" || o.verify)) { flags += &format!(" [approval: {}{}]", a.state, if o.verify { format!(", {}", a.signature) } else { String::new() }); }
                 if r.done { flags += &format!(" [DONE: {}]", r.verdict); }
                 if !r.issues.is_empty() { flags += " [issue]"; }
                 let text = if high { r.text.clone() } else { chars(&r.text, SNIPPET) };
@@ -565,6 +608,17 @@ pub struct Related {
 pub struct Trace {
     pub id: String,
     pub spec: Option<Spec>,
+    /// The current wording's digest, or the deciding review's digest for a removed requirement.
+    pub digest: Option<String>,
+    /// Only when the repo holds approval records.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub approval: Option<Approval>,
+    /// The wording the latest approval pinned, when the requirement reads differently now.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub approved_text: Option<String>,
+    /// Every approve, reject, unapprove and comment that names it, oldest first.
+    #[serde(skip_serializing_if = "Vec::is_empty", default)]
+    pub reviews: Vec<Review>,
     pub cites: Vec<String>,
     pub tests: Vec<Ref>,
     pub source_cites: Vec<SourceCite>,
@@ -585,7 +639,8 @@ impl Analysis {
     pub fn trace(&self, id: &str) -> Option<Trace> {
         let want = id.to_uppercase();
         let spec = self.s.get(&want).cloned();
-        if spec.is_none() && !self.t.contains_key(&want) && !self.c.contains_key(&want) && !self.linked.contains_key(&want) {
+        let reviews = self.reviews(&want);
+        if spec.is_none() && !self.t.contains_key(&want) && !self.c.contains_key(&want) && !self.linked.contains_key(&want) && reviews.is_empty() {
             return None;
         }
         let cites: Vec<String> = spec.as_ref().map(|s| {
@@ -626,7 +681,9 @@ impl Analysis {
         order.sort_by_key(|r| (!cited.contains(*r), (*r).clone()));
         let related = order.iter().take(12).map(|r| Related { file: (*r).clone(), line: defs[*r].0, types: defs[*r].1.clone(), cites: cited.contains(*r) }).collect();
         let linked_from = self.linked.get(&want).cloned().unwrap_or_default();
-        Some(Trace { id: want, spec, cites, tests, source_cites, linked_from, related, related_total: defs.len(), query: names.iter().take(8).cloned().collect::<Vec<_>>().join(" ") })
+        let (approval, approved_text) = (self.approval(&want), self.approved_text(&want));
+        let digest = spec.as_ref().map(digest).or_else(|| self.removed_review_digest(&want));
+        Some(Trace { id: want, spec, digest, approval, approved_text, reviews, cites, tests, source_cites, linked_from, related, related_total: defs.len(), query: names.iter().take(8).cloned().collect::<Vec<_>>().join(" ") })
     }
 }
 
@@ -641,8 +698,16 @@ impl Trace {
                     for i in &self.cites { o += &format!("    {i}{}\n", a.snippet(i)); }
                 }
             }
+            None if !self.reviews.is_empty() => o += &format!("{}: not in specs (review history recorded)\n", self.id),
             None => o += &format!("{}: not in specs (tests/sources still cite it)\n", self.id),
         }
+        // (SCAN-46) unapproved is the absence of a decision: no line for it
+        if let Some(a) = self.approval.as_ref().filter(|a| a.state != "unapproved") {
+            let sig = match (a.signature.as_str(), a.signer.as_str()) { ("", _) => String::new(), (s, "") => format!(", {s}"), (s, who) => format!(", {s} as {who}") };
+            o += &format!("approval: {}{}\n", a.state, if a.by.is_empty() { String::new() } else { format!(" (by {} {} at {}{sig})", a.by, a.how(), a.at) });
+            if let Some(t) = &self.approved_text { o += &format!("  approved text: {t}\n"); }
+        }
+        for r in &self.reviews { o += &r.text(); }
         o += "tests:\n";
         for t in &self.tests { o += &format!("  {}:{}  {}\n", t.file, t.line, chars(&t.text, 110)); }
         if self.tests.is_empty() { o += "  none\n"; }

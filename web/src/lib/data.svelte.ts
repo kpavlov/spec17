@@ -3,11 +3,12 @@ import { untrack } from "svelte";
 import { call, read } from "$lib/transport";
 import { nav } from "$lib/nav.svelte";
 import { plain } from "$lib/store";
-import { reviewed, loadReviewed } from "$lib/reviewed.svelte";
+import { db } from "$lib/db.svelte";
 import { loadViews } from "$lib/requirements/viewStore.svelte";
+import type { ApprovalRecord } from "$lib/tone";
 
 export type Ref = { file: string; line: number; text: string };
-export type Row = { id: string; state: string; file: string; line: number; level: string; priority: string | null; effort: string | null; text: string; references: string[]; mark: string; done: boolean; verdict: string; built: boolean; issues: string[]; tests: Ref[]; cites: Ref[]; graph: string[] };
+export type Row = { id: string; state: string; file: string; line: number; level: string; digest: string; approval?: ApprovalRecord; approval_details?: ApprovalRecord; comments?: number; priority: string | null; effort: string | null; text: string; references: string[]; mark: string; done: boolean; verdict: string; built: boolean; issues: string[]; tests: Ref[]; cites: Ref[]; graph: string[] };
 
 // (WEB-37) directly changed: its bullet, a tagged test or a cited unit differs from the base; one only reached through a test is indirect
 export const isDirect = (r: any) => r.notes.some((n: any) => n.action !== "reached by a test");
@@ -17,7 +18,7 @@ class Data {
   report = $state<any>(null);
   // the working tree against HEAD: undefined until loaded, null when it cannot be read (not a git work tree)
   changes = $state<any>(undefined);
-  // (WEB-35, WEB-36) {requirement ID: its newest commit (sha, short, author, date, subject)}; empty without git
+  // (WEB-36) {requirement ID: its newest commit (sha, short, author, date, subject)}; empty without git
   commits = $state<Record<string, any>>({});
   // the Changes page's own scope when it is not the default
   custom = $state<any>(undefined);
@@ -70,10 +71,6 @@ export const data = new Data();
 export const moduleOfFile = (path: string): string => (data.modules?.modules ?? []).map((m: any) => m.path).filter((m: string) => m !== "." && path.startsWith(`${m}/`)).sort((a: string, b: string) => b.length - a.length)[0] ?? ".";
 export const changeMark = (path: string): string => data.fileOf.get(path)?.change ?? "";
 
-// (WEB-35) reviewed = its commit is the one it was reviewed at; committed again since, it is unreviewed again
-export const isReviewed = (id: string) => !!data.commits[id] && reviewed[id] === data.commits[id].sha;
-export const reviewTip = (id: string) => (isReviewed(id) ? `reviewed at ${data.commits[id].short}` : reviewed[id] ? `changed since reviewed (${reviewed[id].slice(0, 7)} → ${data.commits[id].short})` : "mark reviewed");
-
 export const blameKey = (file: string, line: number) => `${data.gen}:${file}:${line}`;
 export const wantBlame = (refs: { file: string; line: number }[]) => {
   const by = new Map<string, number[]>();
@@ -116,7 +113,7 @@ export async function load() {
   call("commits").then(latest((c) => (data.commits = c.data.commits))).catch(latest(() => (data.commits = {})));
   data.gen++;
   data.loadedAt = Date.now();
-  // asked on every load, as the branch may have changed; the reviewed marks are read once, for the root
+  // asked on every load, as the branch may have changed; the saved views are read once, for the root
   const first = !untrack(() => data.root);
-  fetch("/api/info").then((x) => x.json()).then((i) => { data.root = i.root ?? ""; data.branch = i.branch ?? ""; }).catch(() => {}).finally(() => { if (first) loadReviewed(data.root).then(() => loadViews(data.root)); });
+  fetch("/api/info").then((x) => x.json()).then((i) => { data.root = i.root ?? ""; data.branch = i.branch ?? ""; }).catch(() => {}).finally(() => { if (first && data.root) { db.root = data.root; loadViews(data.root); } });
 }

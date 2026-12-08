@@ -171,6 +171,63 @@ enum Cmd {
         #[arg(long)]
         no_open: bool,
     },
+    /// The recorded reviews of one requirement, or of every requirement without an ID, oldest first.
+    Reviews {
+        id: Option<String>,
+        /// Only these decisions (comma-separated): approve, reject, unapprove, comment.
+        #[arg(long, value_delimiter = ',', value_name = "DECISIONS")]
+        decision: Vec<String>,
+        /// Only reviews made on the wording the requirement has now.
+        #[arg(long)]
+        current: bool,
+    },
+    /// Record that you approve requirements: .spec17/reviews gets a file of the review (digest and text of each). A claim, not proof; --sign makes it checkable.
+    Approve {
+        /// Requirement IDs.
+        ids: Vec<String>,
+        /// Every unapproved or changed requirement.
+        #[arg(long)]
+        changed: bool,
+        #[arg(long)]
+        note: Option<String>,
+        /// Sign the record with the SSH key of `git config user.signingkey` (ssh-keygen), as `git config user.email`.
+        #[arg(long)]
+        sign: bool,
+    },
+    /// Record that you do not accept the wording of these requirements (withdraws an approval, or turns down a proposal).
+    Reject {
+        #[arg(required = true)]
+        ids: Vec<String>,
+        #[arg(long)]
+        note: Option<String>,
+        /// Sign the record, as for `approve`.
+        #[arg(long)]
+        sign: bool,
+    },
+    /// Withdraw an approval or a rejection: the requirement is unapproved again, as if never decided.
+    Unapprove {
+        #[arg(required = true)]
+        ids: Vec<String>,
+        #[arg(long)]
+        note: Option<String>,
+        /// Sign the record, as for `approve`.
+        #[arg(long)]
+        sign: bool,
+    },
+    /// Record a question or a proposed change about requirements; it changes no approval state.
+    Comment {
+        #[arg(required = true)]
+        ids: Vec<String>,
+        #[arg(long, required = true)]
+        note: String,
+        /// Sign the record, as for `approve`.
+        #[arg(long)]
+        sign: bool,
+    },
+    /// List rejected or changed requirements and approvals without a verified signature. Exit 1 if any are listed.
+    ///
+    /// Requirements with no recorded decision, including withdrawals, are omitted.
+    CheckApprovals,
     /// Code covered by 2+ requirements (needs the CodeGraph index).
     Overlap {
         path: Option<String>,
@@ -251,6 +308,12 @@ struct StatusArgs {
     unproven: bool,
     #[arg(long)]
     issues: bool,
+    /// Only requirements with one of these approval values (comma-separated): approved, changed, rejected, unapproved, signed, commented.
+    #[arg(long, value_delimiter = ',', value_name = "STATES")]
+    approval: Vec<String>,
+    /// Only requirements whose approval record has one of these signature statuses (comma-separated): verified, unverified, unsigned, invalid.
+    #[arg(long, value_delimiter = ',', value_name = "STATUSES")]
+    signature: Vec<String>,
     #[arg(long, default_value = "low", value_parser = ["low", "medium", "high"])]
     effort: String,
     #[arg(long, num_args = 0..=1, default_missing_value = "", value_name = "PATH")]
@@ -265,7 +328,7 @@ impl StatusArgs {
         json!({
             "spec": self.spec, "prefix": self.prefix, "all": self.all, "missing": self.missing, "changed": self.changed, "staged": self.staged,
             "include_untracked": !self.no_untracked, "ignore_whitespace": self.ignore_whitespace, "changed_kind": self.changed_kind, "built": self.built, "done": self.done,
-            "unproven": self.unproven, "issues": self.issues, "effort": self.effort, "limit": i64::MAX
+            "unproven": self.unproven, "issues": self.issues, "approval": self.approval, "signature": self.signature, "effort": self.effort, "limit": i64::MAX
         })
     }
 }
@@ -464,14 +527,23 @@ fn run(cli: Cli) -> Result<u8, String> {
             _ => ("status", s.json()),
         },
         Cmd::Trace { id, .. } => ("trace", json!({"id": id})),
+        Cmd::Reviews { id, decision, current } => ("reviews", json!({"id": id, "decision": decision, "current": current})),
         Cmd::Changes { c, changed_kind } => ("changes", ops::merge(c.json(), json!({"changed_kind": changed_kind}))),
         Cmd::Diff { path, c } => ("diff", ops::merge(json!({"path": path}), c.json())),
         Cmd::History { base, head, limit, c } => ("history", ops::merge(json!({"base": base, "head": head, "limit": limit}), c.json())),
+        Cmd::Approve { ids, changed, note, .. } => ("review", json!({"ids": ids, "decision": "approve", "changed": changed, "note": note})),
+        Cmd::Reject { ids, note, .. } => ("review", json!({"ids": ids, "decision": "reject", "note": note})),
+        Cmd::Unapprove { ids, note, .. } => ("review", json!({"ids": ids, "decision": "unapprove", "note": note})),
+        Cmd::Comment { ids, note, .. } => ("review", json!({"ids": ids, "decision": "comment", "note": note})),
+        Cmd::CheckApprovals => ("status", json!({"verify": true, "effort": "low", "limit": i64::MAX})),
         Cmd::Overlap { path, all } => ("overlap", json!({"path": path, "all": all})),
         Cmd::Uncovered { path, fanin, min_lines } => ("uncovered", json!({"path": path, "fanin": fanin, "min": min_lines})),
         Cmd::Serve { .. } | Cmd::Install { .. } | Cmd::Uninstall { .. } | Cmd::Doctor { .. } => return Err("not a tool command".into()),
     };
-    let (text, data) = match ops::call(cli.root.as_deref(), name, &args, "", DEFAULT_PORT) {
+    // (API-28, API-29) the CLI signs; over MCP only the dashboard's request can (see `review_gate`)
+    let sign = matches!(cmd, Cmd::Approve { sign: true, .. } | Cmd::Reject { sign: true, .. } | Cmd::Unapprove { sign: true, .. } | Cmd::Comment { sign: true, .. });
+    let gate = ops::Gate { via: "cli", signoff: json!({"method": "cli", "tty": std::io::IsTerminal::is_terminal(&std::io::stdin())}), sign };
+    let (text, data) = match ops::call_as(&gate, cli.root.as_deref(), name, &args, "", DEFAULT_PORT) {
         Ok(r) => r,
         // a requirement that is not there is an answer, not a failure of the tool
         Err(e) if name == "trace" => {
@@ -487,7 +559,8 @@ fn run(cli: Cli) -> Result<u8, String> {
         let root = spec17_core::scan::Project::open(cli.root.as_deref())?.root;
         let _ = std::process::Command::new("codegraph").args(["explore", q]).current_dir(root).status();
     }
-    Ok(0)
+    // (API-29) check-approvals fails when it lists anything
+    Ok(u8::from(matches!(cmd, Cmd::CheckApprovals) && data["rows"].as_array().is_some_and(|r| !r.is_empty())))
 }
 
 fn main() -> ExitCode {
@@ -634,6 +707,240 @@ mod tests {
         assert!(go(&["diff", "nope.md"]).is_err(), "a file `changes` does not list is refused");
     }
 
+    /// A repo of its own for the review tests: they write records.
+    fn approve_repo(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("spec17-approve-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("specs")).unwrap();
+        std::fs::write(d.join("specs/01-a.md"), "- **AAA-01** MUST — one.\n- **AAA-02** MUST — two.\n").unwrap();
+        d
+    }
+
+    fn records(d: &std::path::Path) -> Vec<serde_json::Value> {
+        let mut files: Vec<_> = std::fs::read_dir(d.join(".spec17/reviews")).map(|r| r.map(|e| e.unwrap().path()).collect()).unwrap_or_default();
+        files.retain(|f| f.extension().is_some_and(|e| e == "json"));
+        files.sort();
+        files.iter().map(|f| serde_json::from_str(&std::fs::read_to_string(f).unwrap()).unwrap()).collect()
+    }
+
+    /// `tools/call review` as an MCP 2026-07-28 client named `claude-test` sends it.
+    fn review_call(args: serde_json::Value) -> Request<Body> {
+        let params = json!({"name": "review", "arguments": args, "_meta": {"io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientInfo": {"name": "claude-test", "version": "9.1"}, "io.modelcontextprotocol/clientCapabilities": {}}});
+        let mut r = post("/mcp", "127.0.0.1:7411", &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params}).to_string());
+        r.headers_mut().insert("mcp-protocol-version", "2026-07-28".parse().unwrap());
+        r.headers_mut().insert("mcp-method", "tools/call".parse().unwrap());
+        r.headers_mut().insert("mcp-name", "review".parse().unwrap());
+        r
+    }
+
+    fn rpc(body: &str) -> serde_json::Value {
+        serde_json::from_str(body).unwrap_or_else(|e| panic!("{e}: {body}"))
+    }
+
+    #[doc = "[API-28]"]
+    #[tokio::test]
+    async fn review_rejects_a_stale_preview_digest() {
+        let d = approve_repo("stale-preview");
+        let (app, _) = routers(app_state(Some(d.clone()), &[7411]));
+        let digest = async || {
+            let (_, body) = send(&app, tool("trace", r#"{"id":"AAA-01"}"#, "127.0.0.1:7411")).await;
+            rpc(&body)["result"]["structuredContent"]["digest"].as_str().unwrap().to_string()
+        };
+        let stale = digest().await;
+        std::fs::write(d.join("specs/01-a.md"), "- **AAA-01** MUST — edited.\n").unwrap();
+        let (_, body) = send(&app, review_call(json!({"ids": ["AAA-01"], "decision": "approve", "expected_digest": stale}))).await;
+        assert!(rpc(&body)["result"]["isError"] == true && body.contains("wording changed"), "{body}");
+        assert!(records(&d).is_empty());
+        let current = digest().await;
+        let (_, body) = send(&app, review_call(json!({"ids": ["AAA-01"], "decision": "approve", "expected_digest": current}))).await;
+        assert!(rpc(&body)["result"]["isError"] == false, "{body}");
+        assert_eq!(records(&d)[0]["requirements"]["AAA-01"]["digest"], current);
+    }
+
+    #[doc = "[API-28, SCAN-47]"]
+    #[test]
+    fn the_cli_records_its_own_signoff_and_a_plain_call_cannot_approve() {
+        let d = approve_repo("cli");
+        assert_eq!(run(Cli::parse_from(["spec17", "--root", d.to_str().unwrap(), "approve", "AAA-01", "--note", "ok"])), Ok(0));
+        let r = records(&d);
+        assert_eq!(r.len(), 1);
+        assert_eq!((r[0]["via"].as_str(), r[0]["decision"].as_str(), r[0]["note"].as_str()), (Some("cli"), Some("approve"), Some("ok")));
+        assert_eq!(r[0]["signoff"]["method"], "cli");
+        assert_eq!(r[0]["requirements"]["AAA-01"]["level"], "MUST");
+        assert_eq!(run(Cli::parse_from(["spec17", "--root", d.to_str().unwrap(), "approve", "--changed"])), Ok(0));
+        assert_eq!(run(Cli::parse_from(["spec17", "--root", d.to_str().unwrap(), "reject", "AAA-01"])), Ok(0));
+        assert_eq!(run(Cli::parse_from(["spec17", "--root", d.to_str().unwrap(), "comment", "AAA-01", "--note", "why?"])), Ok(0));
+        assert!(Cli::try_parse_from(["spec17", "comment", "AAA-01"]).is_err(), "a comment needs --note");
+        // (SCAN-47) a rejection is withdrawn once; a second time there is nothing to withdraw
+        assert_eq!(run(Cli::parse_from(["spec17", "--root", d.to_str().unwrap(), "unapprove", "AAA-01"])), Ok(0));
+        assert!(run(Cli::parse_from(["spec17", "--root", d.to_str().unwrap(), "unapprove", "AAA-01"])).is_err());
+        assert!(run(Cli::parse_from(["spec17", "--root", d.to_str().unwrap(), "reject", "AAA-99"])).is_err());
+        let r = records(&d);
+        assert_eq!(r.iter().map(|x| x["decision"].as_str().unwrap()).collect::<Vec<_>>(), ["approve", "approve", "reject", "comment", "unapprove"]);
+        assert_eq!(r[3]["note"], "why?");
+        // a record says which interface wrote it: the plain entry point refuses, and nothing is written
+        let e = ops::call(Some(&d), "review", &json!({"ids": ["AAA-02"], "decision": "approve"}), "", 0).unwrap_err().to_string();
+        assert!(e.contains("review"), "{e}");
+        assert_eq!(records(&d).len(), 5);
+    }
+
+    #[doc = "[API-31, SCAN-50]"]
+    #[tokio::test]
+    async fn reviews_is_read_only_and_status_filters_by_approval_value() {
+        let d = approve_repo("reviews");
+        let go = |args: &[&str]| run(Cli::parse_from(["spec17", "--root", d.to_str().unwrap()].into_iter().chain(args.iter().copied())));
+        assert_eq!(go(&["approve", "AAA-01"]), Ok(0));
+        assert_eq!(go(&["comment", "AAA-02", "--note", "why?"]), Ok(0));
+        let call = |args: serde_json::Value| ops::call(Some(&d), "reviews", &args, "", 0).unwrap();
+        let (text, data) = call(json!({}));
+        assert!(text.starts_with("AAA-01  ") && text.contains("\nAAA-02  ") && text.contains("comment by ") && text.contains(": why?"), "{text}");
+        assert_eq!((data["reviews"].as_array().unwrap().len(), data["reviews"][1]["id"].as_str(), data["reviews"][1]["level"].as_str(), data["reviews"][1]["text"].as_str()), (2, Some("AAA-02"), Some("MUST"), Some("two.")), "{data}");
+        let (text, data) = call(json!({"id": "aaa-01"}));
+        assert!(text.starts_with("  ") && data["reviews"].as_array().unwrap().len() == 1, "{text}");
+        // decision: an array or a comma-separated string; current: only the wording read now
+        assert_eq!(call(json!({"decision": "comment,reject"})).1["reviews"].as_array().unwrap().len(), 1);
+        assert_eq!(call(json!({"decision": ["approve"], "current": true})).1["reviews"][0]["id"], "AAA-01");
+        assert!(ops::call(Some(&d), "reviews", &json!({"decision": "maybe"}), "", 0).is_err());
+        assert_eq!(go(&["reviews", "AAA-02", "--decision", "comment", "--current"]), Ok(0));
+        // read-only over MCP, and status filters by the signed and commented approval values
+        let (app, _) = routers(app_state(Some(d.clone()), &[7411]));
+        let (_, body) = send(&app, tool("reviews", r#"{"decision":"comment"}"#, "127.0.0.1:7411")).await;
+        assert!(body.contains(r#""reviews""#) && body.contains("AAA-02"), "{body}");
+        let ids = |args: &'static str| async { let (_, b) = send(&app, tool("status", args, "127.0.0.1:7411")).await; rpc(&b)["result"]["structuredContent"]["rows"].as_array().unwrap().iter().map(|r| r["id"].as_str().unwrap().to_string()).collect::<Vec<_>>() };
+        assert_eq!((ids(r#"{"approval":["commented"]}"#).await, ids(r#"{"approval":"signed"}"#).await), (vec!["AAA-02".to_string()], Vec::<String>::new()), "the records here are unsigned");
+        assert_eq!(go(&["status", "--approval", "signed,commented"]), Ok(0));
+    }
+
+    #[doc = "[API-28, API-29, SCAN-47]"]
+    #[tokio::test]
+    async fn mcp_and_the_dashboard_write_unsigned_records_labelled_by_interface() {
+        let d = approve_repo("mcp");
+        let (app, _) = routers(app_state(Some(d.clone()), &[7411]));
+        // the dashboard page: the browser's own header labels the record (any client could send it: a label, not a guard)
+        let mut req = tool("review", r#"{"ids":["AAA-01"],"decision":"approve"}"#, "127.0.0.1:7411");
+        req.headers_mut().insert("sec-fetch-site", "same-origin".parse().unwrap());
+        req.headers_mut().insert("user-agent", "TestBrowser/1".parse().unwrap());
+        let (st, body) = send(&app, req).await;
+        assert!(st == StatusCode::OK && !body.contains(r#""isError":true"#), "{body}");
+        let r = records(&d);
+        assert_eq!((r.len(), r[0]["via"].as_str()), (1, Some("dashboard")));
+        assert_eq!(r[0]["signoff"], json!({"method": "dashboard"}), "no browser details in a committed record");
+        // any other caller writes at once, labelled mcp, with the client the request names
+        let (st, body) = send(&app, review_call(json!({"ids": ["AAA-02"], "decision": "approve", "note": "n"}))).await;
+        assert_eq!(st, StatusCode::OK, "{body}");
+        let res = &rpc(&body)["result"];
+        assert!(res["isError"] == false && res["structuredContent"]["via"] == "mcp" && res["structuredContent"]["signed"] == false, "{body}");
+        let r = records(&d);
+        assert_eq!((r[1]["via"].as_str(), r[1]["note"].as_str()), (Some("mcp"), Some("n")));
+        assert_eq!(r[1]["signoff"], json!({"method": "mcp", "client": {"name": "claude-test", "version": "9.1"}}));
+        // a cross-site caller is no different: there is no gate over MCP
+        let mut req = tool("review", r#"{"ids":["AAA-01"],"decision":"approve"}"#, "127.0.0.1:7411");
+        req.headers_mut().insert("sec-fetch-site", "cross-site".parse().unwrap());
+        send(&app, req).await;
+        let r = records(&d);
+        assert_eq!((r.len(), r[2]["via"].as_str()), (3, Some("mcp")));
+        // none of them is signed
+        assert!(r.iter().all(|x| x.get("signer").is_none()));
+        assert_eq!(std::fs::read_dir(d.join(".spec17/reviews")).unwrap().count(), 3, "no .sig files");
+        // an agent may comment, unsigned and labelled mcp
+        let (_, body) = send(&app, review_call(json!({"ids": ["AAA-01"], "decision": "comment", "note": "is this still wanted?"}))).await;
+        assert!(rpc(&body)["result"]["isError"] == false, "{body}");
+        let r = records(&d);
+        assert_eq!((r.len(), r[3]["decision"].as_str(), r[3]["via"].as_str()), (4, Some("comment"), Some("mcp")));
+        let schema = &ops::tools().iter().find(|t| t.name == "review").unwrap().schema;
+        assert!(schema["properties"].get("via").is_none(), "{schema}");
+        let (_, body) = send(&app, tool("status", r#"{"approval":["approved"],"signature":["unsigned"]}"#, "127.0.0.1:7411")).await;
+        assert!(rpc(&body)["result"]["structuredContent"]["rows"].as_array().unwrap().len() == 2, "{body}");
+        // an unapprove over MCP is unsigned and labelled mcp too, and puts the requirement back to unapproved
+        let (_, body) = send(&app, review_call(json!({"ids": ["AAA-02"], "decision": "unapprove"}))).await;
+        assert!(rpc(&body)["result"]["isError"] == false, "{body}");
+        let r = records(&d);
+        assert_eq!((r.len(), r[4]["decision"].as_str(), r[4]["via"].as_str()), (5, Some("unapprove"), Some("mcp")));
+        let (_, body) = send(&app, tool("status", r#"{"approval":["unapproved"]}"#, "127.0.0.1:7411")).await;
+        assert_eq!(rpc(&body)["result"]["structuredContent"]["rows"][0]["id"], "AAA-02", "{body}");
+    }
+
+    /// A git repo of its own with a throwaway ed25519 key and the git settings the signing and the check read; `None` without ssh-keygen.
+    fn signing_repo(tag: &str) -> Option<PathBuf> {
+        let d = approve_repo(tag);
+        let keys = d.with_file_name(format!("spec17-approve-{tag}-{}-keys", std::process::id()));
+        let _ = std::fs::remove_dir_all(&keys);
+        std::fs::create_dir_all(&keys).unwrap();
+        let made = std::process::Command::new("ssh-keygen").args(["-q", "-t", "ed25519", "-N", "", "-C", "t", "-f"]).arg(keys.join("k")).status().is_ok_and(|s| s.success());
+        if !made { return None; }
+        std::fs::write(keys.join("allowed"), format!("ada@example.test {}", std::fs::read_to_string(keys.join("k.pub")).unwrap())).unwrap();
+        for args in [vec!["init", "-q"], vec!["config", "user.name", "Ada"], vec!["config", "user.email", "ada@example.test"], vec!["config", "user.signingkey", keys.join("k").to_str().unwrap()], vec!["config", "gpg.ssh.allowedSignersFile", keys.join("allowed").to_str().unwrap()]] {
+            assert!(std::process::Command::new("git").args(&args).current_dir(&d).status().unwrap().success(), "{args:?}");
+        }
+        Some(d)
+    }
+
+    #[doc = "[API-29]"]
+    #[test]
+    fn check_approvals_lists_exceptions_to_verified_approval() {
+        let Some(d) = signing_repo("sign") else { return };
+        let go = |args: &[&str]| run(Cli::parse_from(["spec17", "--root", d.to_str().unwrap()].into_iter().chain(args.iter().copied())));
+        assert_eq!(go(&["check-approvals"]), Ok(0), "requirements with no decision are omitted");
+        assert_eq!(go(&["approve", "AAA-01", "--sign"]), Ok(0));
+        let files: Vec<_> = std::fs::read_dir(d.join(".spec17/reviews")).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        assert!(files.len() == 2 && files.iter().any(|f| f.ends_with(".json.sig")), "{files:?}");
+        assert_eq!(records(&d)[0]["signer"], "ada@example.test");
+        let (text, data) = ops::call(Some(&d), "status", &json!({"signature": ["verified"]}), "", 0).unwrap();
+        assert_eq!(data["rows"][0]["approval"]["signature"], "verified", "{text}");
+        assert_eq!(go(&["check-approvals"]), Ok(0));
+        // An unsigned approval and an edit since a signed one are both listed.
+        assert_eq!(go(&["approve", "AAA-02"]), Ok(0));
+        assert_eq!(go(&["check-approvals"]), Ok(1));
+        assert_eq!(go(&["approve", "AAA-02", "--sign"]), Ok(0));
+        assert_eq!(go(&["check-approvals"]), Ok(0));
+        // a signed comment is checked like any record, and a rejected requirement still in the specs fails
+        assert_eq!(go(&["comment", "AAA-02", "--note", "q", "--sign"]), Ok(0));
+        assert_eq!(go(&["reject", "AAA-02", "--sign"]), Ok(0));
+        assert_eq!(go(&["check-approvals"]), Ok(1));
+        assert_eq!(go(&["unapprove", "AAA-02"]), Ok(0));
+        assert_eq!(go(&["check-approvals"]), Ok(0), "a withdrawal leaves no decision");
+        assert_eq!(go(&["approve", "AAA-02", "--sign"]), Ok(0));
+        std::fs::write(d.join("specs/01-a.md"), "- **AAA-01** MUST — one, edited.
+- **AAA-02** MUST — two.
+").unwrap();
+        assert_eq!(go(&["check-approvals"]), Ok(1));
+        // a key that cannot sign leaves nothing behind
+        let before = records(&d).len();
+        std::process::Command::new("git").args(["config", "user.signingkey", "/nonexistent"]).current_dir(&d).status().unwrap();
+        assert!(go(&["approve", "AAA-01", "--sign"]).is_err());
+        assert_eq!(records(&d).len(), before);
+    }
+
+    #[doc = "[API-29]"]
+    #[tokio::test]
+    async fn the_dashboard_signs_and_an_agent_over_mcp_cannot() {
+        let Some(d) = signing_repo("dash") else { return };
+        let (app, _) = routers(app_state(Some(d.clone()), &[7411]));
+        let dashboard = |args: &str| {
+            let mut req = tool("review", args, "127.0.0.1:7411");
+            req.headers_mut().insert("sec-fetch-site", "same-origin".parse().unwrap());
+            req
+        };
+        let (_, body) = send(&app, dashboard(r#"{"ids":["AAA-01"],"decision":"approve"}"#)).await;
+        assert!(rpc(&body)["result"]["isError"] == false, "{body}");
+        let expected = records(&d)[0]["requirements"]["AAA-01"]["digest"].clone();
+        let signed = json!({"ids":["AAA-01"],"decision":"approve","sign":true,"expected_digest":expected});
+        let (_, body) = send(&app, dashboard(&signed.to_string())).await;
+        assert!(rpc(&body)["result"]["isError"] == false, "{body}");
+        assert_eq!((records(&d)[1]["via"].as_str(), records(&d)[1]["signer"].as_str()), (Some("dashboard"), Some("ada@example.test")));
+        let (_, data) = ops::call(Some(&d), "status", &json!({"signature": ["verified"]}), "", 0).unwrap();
+        assert_eq!(data["rows"][0]["approval"]["signature"], "verified");
+        // an agent over MCP is refused and writes nothing
+        let (_, body) = send(&app, review_call(json!({"ids": ["AAA-02"], "decision": "comment", "note": "q", "sign": true}))).await;
+        assert!(rpc(&body)["result"]["isError"] == true && body.contains("spec17 approve --sign"), "{body}");
+        assert_eq!(records(&d).len(), 2);
+        // a key that cannot sign: an error, no record
+        std::process::Command::new("git").args(["config", "user.signingkey", "/nonexistent"]).current_dir(&d).status().unwrap();
+        let (_, body) = send(&app, dashboard(r#"{"ids":["AAA-02"],"decision":"approve","sign":true}"#)).await;
+        assert!(body.contains(r#""isError":true"#), "{body}");
+        assert_eq!(records(&d).len(), 2);
+    }
+
     #[doc = "[API-27]"]
     #[test]
     fn diff_without_a_path_shows_the_changed_spec_files() {
@@ -682,7 +989,7 @@ mod tests {
         assert!(st == StatusCode::OK && body.contains("2026-07-28"), "{st} {body}");
     }
 
-    #[doc = "[API-25]"]
+    #[doc = "[API-25, API-30]"]
     #[tokio::test]
     async fn mcp_skills_extension_serves_embedded_skill() {
         let (app, _) = routers(app_state(Some(repo()), &[7411]));
@@ -707,30 +1014,32 @@ mod tests {
             let invalid = call("skills/list", json!({"cursor":cursor})).await;
             assert_eq!(invalid["error"]["code"], -32602);
         }
-        let entry = &list["result"]["skills"][0];
-        let uri = "skill://spec17/SKILL.md";
-        assert_eq!(entry["uri"], uri);
-        assert_eq!(entry["frontmatter"]["name"], "spec17");
+        assert_eq!(list["result"]["skills"].as_array().unwrap().len(), skill::SKILLS.len());
         let resources = call("resources/list", json!({})).await;
-        assert!(resources["result"]["resources"].as_array().unwrap().iter().any(|r| r["uri"] == uri));
-        let get = call("skills/get", json!({"uri":uri})).await;
-        assert_eq!(get["result"]["skill"], *entry);
-        let read = call("resources/read", json!({"uri":uri})).await;
-        let contents = &read["result"]["contents"][0];
-        assert_eq!(contents["mimeType"], "text/markdown");
-        assert_eq!(contents["text"], skill::SKILL);
-        let served = contents["text"].as_str().unwrap();
-        let frontmatter = served.split_inclusive('\n').skip(1).take_while(|line| *line != "---\n").collect::<String>();
-        assert_eq!(entry["frontmatter"], yaml_serde::from_str::<serde_json::Value>(&frontmatter).unwrap());
-        let manifest = entry["resources"].as_array().unwrap();
-        assert_eq!(manifest.len(), skill::FILES.len());
-        for (m, (path, text)) in manifest.iter().zip(skill::FILES) {
-            let m: rmcp::model::SkillResource = serde_json::from_value(m.clone()).unwrap();
-            let file_uri = format!("skill://spec17/{path}");
-            let read = call("resources/read", json!({"uri": file_uri})).await;
-            let served = read["result"]["contents"][0]["text"].as_str().unwrap();
-            assert_eq!(served, text);
-            m.verify(served.as_bytes()).unwrap();
+        for (entry, s) in list["result"]["skills"].as_array().unwrap().iter().zip(&skill::SKILLS) {
+            let uri = format!("skill://{}/SKILL.md", s.name);
+            assert_eq!(entry["uri"], uri.as_str());
+            assert_eq!(entry["frontmatter"]["name"], s.name);
+            assert!(resources["result"]["resources"].as_array().unwrap().iter().any(|r| r["uri"] == uri.as_str()));
+            let get = call("skills/get", json!({"uri":uri})).await;
+            assert_eq!(get["result"]["skill"], *entry);
+            let read = call("resources/read", json!({"uri":uri})).await;
+            let contents = &read["result"]["contents"][0];
+            assert_eq!(contents["mimeType"], "text/markdown");
+            assert_eq!(contents["text"], s.files[0].1);
+            let served = contents["text"].as_str().unwrap();
+            let frontmatter = served.split_inclusive('\n').skip(1).take_while(|line| *line != "---\n").collect::<String>();
+            assert_eq!(entry["frontmatter"], yaml_serde::from_str::<serde_json::Value>(&frontmatter).unwrap());
+            let manifest = entry["resources"].as_array().unwrap();
+            assert_eq!(manifest.len(), s.files.len());
+            for (m, (path, text)) in manifest.iter().zip(s.files) {
+                let m: rmcp::model::SkillResource = serde_json::from_value(m.clone()).unwrap();
+                let file_uri = format!("skill://{}/{path}", s.name);
+                let read = call("resources/read", json!({"uri": file_uri})).await;
+                let served = read["result"]["contents"][0]["text"].as_str().unwrap();
+                assert_eq!(served, *text);
+                m.verify(served.as_bytes()).unwrap();
+            }
         }
         let unknown = call("skills/get", json!({"uri":"skill://missing/SKILL.md"})).await;
         assert_eq!(unknown["error"]["code"], -32602);
@@ -805,7 +1114,7 @@ mod tests {
             // portable: nullable fields are `anyOf` of single types, never `"type": [.., "null"]`
             assert!(!schema.to_string().contains(r#""type":["#), "{}: {schema}", t.name);
             // Writing tools and tools that need a different fixture are exercised in their own tests.
-            if matches!(t.name, "install" | "uninstall" | "codegraph" | "module" | "overlap" | "uncovered" | "changes" | "diff" | "history" | "commits" | "blame" | "search_requirements") {
+            if matches!(t.name, "install" | "uninstall" | "codegraph" | "module" | "overlap" | "uncovered" | "changes" | "diff" | "history" | "commits" | "blame" | "search_requirements" | "review") {
                 continue;
             }
             let (_, data) = ops::call(Some(&d), t.name, &args(t.name), "http://x/", 7411).unwrap();
@@ -1036,7 +1345,7 @@ mod tests {
         let listed: serde_json::Value = serde_json::from_str(&body).unwrap();
         for tool in listed["result"]["tools"].as_array().unwrap() {
             let name = tool["name"].as_str().unwrap();
-            assert_eq!(tool["annotations"]["readOnlyHint"], !matches!(name, "install" | "uninstall" | "codegraph" | "module"), "{name}");
+            assert_eq!(tool["annotations"]["readOnlyHint"], !matches!(name, "install" | "uninstall" | "codegraph" | "module" | "review"), "{name}");
             if name == "search_tests" {
                 assert_eq!(tool["inputSchema"]["properties"]["requirement_id"]["type"], "string");
             }

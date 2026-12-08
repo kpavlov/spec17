@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.11.0
+
+### Added
+
+- Record requirement approvals, rejections, withdrawals and comments in Git from the CLI, MCP or dashboard. Review history retains the wording, and changed wording is flagged for review.
+- Optionally sign reviews with SSH and inspect signature status. `spec17 check-approvals` lists rejected or changed requirements and approvals without a verified signature. It omits requirements without a decision.
+- Filter requirements by approval state, signature and comments. The dashboard shows decisions and review history alongside requirement details.
+- Add the `spec17-requirements` skill for writing and reviewing requirements. Installation manages both skills.
+- Preserve whitespace inside backtick code spans when computing requirement digests. Existing version 1 review records remain readable and verifiable.
+
+### Removed
+
+- The dashboard's per-browser Reviewed checkbox and filter. Review decisions are stored in Git.
+
 ## 0.10.0
 
 ### Changed

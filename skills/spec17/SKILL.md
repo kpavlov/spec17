@@ -37,8 +37,9 @@ Use the row that answers the request. Calls below use MCP arguments. For example
 | Does this behavior satisfy a written rule? | Known ID: `trace id=ABC-12`. Otherwise use `file` to list specs and read the one that covers the behavior. | Match the rule’s conditions to the code path and assertions. If ownership stays ambiguous, report the candidate rules and what would distinguish them. |
 | Do requirements conflict (dashboard "specs to compare")? Which code has no requirement? | `overlap` / `uncovered` | Follow the [conflict review and uncovered-code triage](references/conflicts.md). |
 | Are tests duplicated? | `trace` or `search_tests requirement_id=…` | See "Duplicate tests". |
+| Which requirements wait for a human decision? Was an approved one edited? | `status approval=changed,unapproved` (`trace id=ABC-12` for the approved text) | See "Reviews". |
 
-Reviews are read-only. Report findings and proposed fixes. On an edit request, apply changes within its scope and ask when the intended requirement is unclear.
+Code and evidence reviews are read-only. Report findings and proposed fixes. On an edit request, apply changes within its scope and ask when the intended requirement is unclear.
 
 ### Decide how much evidence to collect
 
@@ -77,6 +78,12 @@ spec17 does not detect duplicate tests; a shared tag only makes two tests candid
 4. Propose which test to keep if both cover the same case. Merge or remove it only for an approved edit.
 
 For example, two inventory tests both tagged INV-04 can reject an oversized reservation. If one also checks that stock stayed unchanged, keep that assertion when proposing a merge.
+
+## Reviews
+
+Use `status approval=changed,unapproved` for wording awaiting a decision and `report` for removed approvals. `trace` shows current wording, any earlier approved wording and review history, including after a removed requirement's decision is withdrawn. `reviews` can narrow history by decision or current wording. `status approval=commented` finds rows with comments. `status approval=signed` includes verified and unverified signatures. `changes` shows the deciding record in `approval_details`. See the [tool reference](references/tools.md) for output fields.
+
+For teams using signed reviews, `spec17 check-approvals` and `status verify=true` list rejected or changed requirements and approvals without a verified signature. This check is optional. Use `status approval=unapproved` to find requirements with no decision, including withdrawals. Review records concern wording. Check tests and citations separately. Record a decision only at the user's explicit request. Use the `spec17-requirements` skill for the wording and digest workflow.
 
 ## Specs first, specs in sync
 
@@ -117,10 +124,11 @@ The command and tool reference follows spec17 0.5.0. Check the installed version
 
 For a setup request, reconnect the client and call its spec17 `doctor` tool. Check that it reports the intended repository. If the port is occupied, start `spec17 serve --no-open --port 7412` on an available port and use that port in the client URL. If binding is denied, use the CLI in the same repo and report the connection error.
 
-**CLI (no server).** `spec17 [--root DIR] [--json] report|status|trace|changes|diff|history|overlap|uncovered`. The CLI reads the repo directly.
+**CLI (no server).** `spec17 [--root DIR] [--json] report|status|trace|changes|diff|history|overlap|uncovered|approve|reject|comment`. The CLI reads the repo directly.
 
 **References**
 
 - [Tools and output](references/tools.md) lists arguments, CLI alternatives, report sections and scan states.
+- The `spec17-requirements` skill covers writing requirements and preparing them for approval.
 - [Conflict review](references/conflicts.md) covers shared declarations and code with no requirement link.
 - [Formats and configuration](references/config.md) explains missing IDs, test discovery and layout overrides.
