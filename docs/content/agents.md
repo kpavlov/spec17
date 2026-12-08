@@ -2,10 +2,10 @@
 title: MCP setup for coding assistants
 linkTitle: Agents
 weight: 30
-description: Connect an AI coding assistant to spec17 over MCP and install the bundled skill.
+description: Connect an AI coding assistant to your local spec17 MCP server and load or install the bundled skills.
 ---
 
-Connect your coding assistant over MCP to search requirements, tests, and source references. The bundled skill guides the assistant through spec-first changes and shows how to interpret the evidence.
+Connect your coding assistant to a local spec17 MCP server to search a project’s requirements, tests, and source references. The bundled skills show the assistant how to trace evidence and prepare requirement changes for review.
 
 ## stdio or HTTP
 
@@ -43,7 +43,7 @@ Ask your assistant “Which requirements in this project have no linked tests?�
 
 ## Install the skill and an MCP entry
 
-`spec17 install` places two skills, `spec17` (trace requirements to tests and code) and `spec17-requirements` (write and change requirements, prepare them for approval), in `.agents/skills/` with a `.gitignore` in each folder and adds an HTTP entry to `.mcp.json`. It preserves other MCP entries and leaves invalid JSON files untouched. Use the dashboard's **Settings** to manage the skill and either transport separately in the project or your home directory.
+`spec17 install` places two skills, [`spec17`](https://github.com/kpavlov/spec17/tree/main/skills/spec17) for tracing requirements to tests and code, and [`spec17-requirements`](https://github.com/kpavlov/spec17/tree/main/skills/spec17-requirements) for drafting requirements and preparing them for review, in `.agents/skills/` with a `.gitignore` in each folder. It adds an HTTP entry to `.mcp.json`, preserves other MCP entries and leaves invalid JSON files untouched. Use the dashboard's **Settings** to manage the skills and either transport separately in the project or your home directory.
 
 | Command | Effect |
 | --- | --- |

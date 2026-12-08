@@ -1,6 +1,7 @@
 baseURL = "https://spec17.dev/"
 title = "spec17"
 disableKinds = ["section", "taxonomy", "term", "rss"]
+enableRobotsTXT = true # (SITE-24)
 
 [params]
   gtm = "GTM-MTTQ6B2P" # (SITE-19) Google Tag Manager container; loaded only after consent
@@ -39,5 +40,5 @@ disableKinds = ["section", "taxonomy", "term", "rss"]
   ugly = true
 
 [outputs]
-  home = ["html", "json", "llms", "llmsfull"] # json: index.json for search.js
+  home = ["html", "markdown", "json", "llms", "llmsfull"] # json: index.json for search.js
   page = ["html", "markdown"]

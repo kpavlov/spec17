@@ -12,12 +12,18 @@
   <meta name="description" content="{{ $desc }}">
   {{/* (SITE-22) */}}
   <link rel="canonical" href="{{ .Permalink }}">
+  {{/* (SITE-24) */}}
+  {{- with .OutputFormats.Get "markdown" }}
+  <link rel="alternate" type="text/markdown" href="{{ .Permalink }}" title="Markdown">
+  {{- end }}
   <meta property="og:site_name" content="{{ site.Title }}">
   <meta property="og:title" content="{{ $title }}">
   <meta property="og:description" content="{{ $desc }}">
   <meta property="og:url" content="{{ .Permalink }}">
   <meta property="og:type" content="website">
   {{- if .IsHome }}
+  <link rel="alternate" type="text/plain" href="{{ (.OutputFormats.Get "llms").Permalink }}" title="Documentation index">
+  <link rel="alternate" type="text/plain" href="{{ (.OutputFormats.Get "llmsfull").Permalink }}" title="Full documentation">
   {{- $repo := "https://github.com/kpavlov/spec17" }}
   <script type="application/ld+json">{{ dict "@context" "https://schema.org" "@type" "SoftwareApplication" "name" site.Title "applicationCategory" "DeveloperApplication" "operatingSystem" "macOS, Linux, Windows" "url" .Permalink "sameAs" $repo "description" $desc }}</script>
   {{- end }}

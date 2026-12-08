@@ -5,6 +5,7 @@
 Each link serves the page as plain Markdown. All pages in one file: {{ "llms-full.txt" | absURL }}
 
 ## Docs
-{{ range site.RegularPages.ByWeight }}{{ $m := .OutputFormats.Get "markdown" }}
+- [Overview]({{ (.OutputFormats.Get "markdown").Permalink }}): What spec17 scans and how to get started.
+{{- range site.RegularPages.ByWeight }}{{ $m := .OutputFormats.Get "markdown" }}
 - [{{ .Title }}]({{ $m.Permalink }}){{ with .Description }}: {{ . | replaceRE `\s*\n\s*` " " }}{{ end }}
 {{- end }}

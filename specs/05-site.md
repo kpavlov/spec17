@@ -11,3 +11,4 @@ How the site in `docs/` is built, deployed and behaves. No Rust test exercises i
 - **SITE-21** SHOULD — the docs site has a privacy policy and a cookie policy page, linked from the footer and the consent banner and left out of the page list, pager, search index and `llms*.txt`. (manual)
 - **SITE-22** SHOULD — every HTML page on the docs site has a canonical link, a description and Open Graph tags with its own `https://spec17.dev` URL; the home page also has `SoftwareApplication` JSON-LD that links to the GitHub repository. (manual)
 - **SITE-23** SHOULD — in forced colors (a contrast theme), outline the buttons of the docs site: header, consent banner, page actions and copy. (manual)
+- **SITE-24** SHOULD — the docs site publishes a `robots.txt` that allows crawling and points to its sitemap. HTML pages advertise their Markdown counterpart, and the home page links to `llms.txt` and `llms-full.txt` in its metadata. (manual)
