@@ -3210,7 +3210,7 @@ DEALINGS IN THE SOFTWARE.
 
 ------------------------------------------------------------------------------
 
-* hyper 1.13.0 (MIT) https://github.com/hyperium/hyper
+* hyper 1.13.1 (MIT) https://github.com/hyperium/hyper
 * unicase 2.10.0 (MIT OR Apache-2.0) https://github.com/seanmonstar/unicase
 
 Copyright (c) 2014-2026 Sean McArthur
