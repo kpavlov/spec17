@@ -16,10 +16,11 @@ TAG ?= v$(VERSION)
 SIGN_IDENTITY ?= -
 archive = dist/spec17-$(1)-$(OS)-$(ARCH).tar.gz
 
-.PHONY: help all smoke dev serve web build release-build run install uninstall dist sign check-tag upload release-dev upload-edge notices report test parity bench docs screenshots site upgrade clean mcp-inspector
+.PHONY: help all smoke claude codex opencode dev serve web build release-build run install uninstall dist sign check-tag upload release-dev upload-edge notices report test parity bench docs screenshots site upgrade clean mcp-inspector
 
 help:
 	@echo "make all      clean, build and run web, Rust and release interface checks"
+	@echo "make claude|codex|opencode  run the agent in a Docker Sandbox with spec17 MCP"
 	@echo "make dev      Vite (HMR, :5173) + Rust server on :$(PORT) proxying to it, scanning $(ROOT)"
 	@echo "make serve    Rust server only (debug), scanning $(ROOT); run 'cd web && pnpm run dev' yourself"
 	@echo "make build    release binary with the UI embedded: $(BIN)"
@@ -200,6 +201,15 @@ all:
 
 smoke:
 	node scripts/smoke.mjs $(BIN)
+
+claude codex opencode:
+	@docker_bin="$$(brew --prefix docker 2>/dev/null)/bin"; buildx="$$(brew --prefix docker-buildx 2>/dev/null)/bin/docker-buildx"; \
+	if [ -x "$$docker_bin/docker" ] && [ -x "$$buildx" ]; then \
+	  mkdir -p target/sandbox-docker/cli-plugins; \
+	  ln -sf "$$buildx" target/sandbox-docker/cli-plugins/docker-buildx; \
+	  if [ -f "$$HOME/.docker/config.json" ]; then cp "$$HOME/.docker/config.json" target/sandbox-docker/config.json; fi; \
+	  PATH="$$docker_bin:$$PATH" DOCKER_CONFIG="$(CURDIR)/target/sandbox-docker" sbx env run --env-arg agent=$@ ./sbxenv.yaml; \
+	else sbx env run --env-arg agent=$@ ./sbxenv.yaml; fi
 
 # optional: Rust output vs the old Python scripts, if still vendored in $(ROOT)/.agents/skills/spec-driven (no longer part of this repo)
 parity:

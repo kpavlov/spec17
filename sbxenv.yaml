@@ -1,0 +1,12 @@
+schemaVersion: "1"
+name: spec17-${{ env.args.agent }}
+agent: ${{ env.args.agent }}
+args:
+  agent:
+    default: codex
+    enum: [claude, codex, opencode]
+workspace: .
+kits:
+  - source: ./sandbox-kit
+    args:
+      agent: ${{ env.args.agent }}

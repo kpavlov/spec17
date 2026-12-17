@@ -74,6 +74,8 @@ SKIP_WEB_BUILD=1 cargo install --path server --locked   # or: cargo build --rele
 
 `SKIP_WEB_BUILD=1` reuses an existing build in `web/dist`. Debug builds serve the dashboard through Vite at `localhost:5173`.
 
+To work in [Docker Sandboxes](https://docs.docker.com/ai/sandboxes/), install and sign in to `sbx`, then run `make claude`, `make codex`, or `make opencode`. The kit installs the published spec17 0.11.0 Linux binary and registers its stdio MCP server inside the sandbox. The workspace is shared with the host. Existing sandboxes retain their kit; remove the corresponding sandbox with `sbx env rm --env-arg agent=codex ./sbxenv.yaml` (or the chosen agent) to rebuild it after changes.
+
 - `core/` contains the scanner and reports.
 - `server/` contains the CLI and MCP server.
 - `web/` contains the Svelte dashboard.
