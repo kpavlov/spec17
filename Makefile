@@ -16,9 +16,10 @@ TAG ?= v$(VERSION)
 SIGN_IDENTITY ?= -
 archive = dist/spec17-$(1)-$(OS)-$(ARCH).tar.gz
 
-.PHONY: help dev serve web build release-build run install uninstall dist sign check-tag upload release-dev upload-edge notices report test parity bench docs screenshots site upgrade clean mcp-inspector
+.PHONY: help all smoke dev serve web build release-build run install uninstall dist sign check-tag upload release-dev upload-edge notices report test parity bench docs screenshots site upgrade clean mcp-inspector
 
 help:
+	@echo "make all      clean, build and run web, Rust and release interface checks"
 	@echo "make dev      Vite (HMR, :5173) + Rust server on :$(PORT) proxying to it, scanning $(ROOT)"
 	@echo "make serve    Rust server only (debug), scanning $(ROOT); run 'cd web && pnpm run dev' yourself"
 	@echo "make build    release binary with the UI embedded: $(BIN)"
@@ -187,6 +188,18 @@ site:
 
 test:
 	cargo test --workspace
+
+# Recursive makes keep clean and build ordered even with make -j.
+all:
+	$(MAKE) clean
+	cd web && pnpm install --frozen-lockfile && pnpm run check && pnpm run build
+	SKIP_WEB_BUILD=1 cargo build --release --locked -p spec17
+	cargo test --workspace --locked
+	SKIP_WEB_BUILD=1 cargo test --release --workspace --locked
+	$(MAKE) smoke
+
+smoke:
+	node scripts/smoke.mjs $(BIN)
 
 # optional: Rust output vs the old Python scripts, if still vendored in $(ROOT)/.agents/skills/spec-driven (no longer part of this repo)
 parity:
