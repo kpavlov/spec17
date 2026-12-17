@@ -17,8 +17,6 @@ capabilities:
               codex) codex mcp get spec17-sandbox >/dev/null 2>&1 || codex mcp add spec17-sandbox -- /usr/local/bin/spec17 --stdio-mcp --no-http-mcp --no-ui ;;
               claude) claude mcp get spec17-sandbox >/dev/null 2>&1 || claude mcp add --transport stdio --scope local spec17-sandbox -- /usr/local/bin/spec17 --stdio-mcp --no-http-mcp --no-ui ;;
               opencode)
-                # v1 chooses global configuration when run outside a project.
-                cd "$HOME"
                 opencode mcp add spec17-sandbox -- /usr/local/bin/spec17 --stdio-mcp --no-http-mcp --no-ui --root "$WORKSPACE_DIR"
                 ;;
             esac
