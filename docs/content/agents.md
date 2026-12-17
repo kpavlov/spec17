@@ -27,6 +27,37 @@ Configure your client to launch spec17 without a listening port.
 
 If the client starts outside the project, add `"--root", "/path/to/repo"` to `args`. If it can't find spec17 on its `PATH`, use the absolute path to the executable.
 
+For Codex, register the stdio server with its own configuration command:
+
+```sh
+codex mcp add spec17 -- spec17 --stdio-mcp --no-http-mcp --no-ui --root /path/to/repo
+```
+
+Use the absolute path to `spec17` if Codex cannot find it on its `PATH`.
+
+For Claude Code, run this from the project directory:
+
+```sh
+claude mcp add --transport stdio spec17 -- spec17 --stdio-mcp --no-http-mcp --no-ui --root /path/to/repo
+```
+
+For OpenCode, add this to the project's `opencode.json` (or `opencode.jsonc`):
+
+```json
+{
+  "mcp": {
+    "servers": {
+      "spec17": {
+        "type": "local",
+        "command": ["spec17", "--stdio-mcp", "--no-http-mcp", "--no-ui", "--root", "/path/to/repo"]
+      }
+    }
+  }
+}
+```
+
+OpenCode v1 places `spec17` directly under `mcp`, without the `servers` object. Merge the entry into any existing configuration. As with Codex, use the absolute path to the executable if the client cannot find it.
+
 ### HTTP
 
 From the project root, run `spec17 install` if your client reads `.mcp.json`, then run `spec17` and leave it running. For manual setup, use the running server's MCP URL.

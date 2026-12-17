@@ -18,6 +18,7 @@ on:
       - Cargo.toml
       - Cargo.lock
       - Makefile
+      - scripts/smoke.mjs
       - spec17.json
       - .spec17ignore
       - .github/workflows/build.yml
@@ -64,6 +65,7 @@ jobs:
       - run: cargo test --workspace --locked
       # release build embeds web/dist (built above); the release-only embedded-UI test runs here too
       - run: cargo test --release --workspace --locked
+      - run: cargo build --release --locked -p spec17 && make smoke
       # tarball only on a manual run with the `dist` flag: skips a second LTO build (prerelease.yml builds the real ones)
       - run: make dist
         if: inputs.dist

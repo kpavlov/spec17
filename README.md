@@ -58,6 +58,7 @@ make build                    # target/release/spec17
 make install                  # cargo install into ~/.cargo/bin (make uninstall to remove)
 make report                   # text report
 make test                     # cargo tests
+make all                      # clean build, web and Rust checks, and interface smoke tests
 make bench                    # compare scan times at main and HEAD
 make docs                     # build the Hugo site in docs/ into docs/public (Hugo >= 0.146)
 make site                     # preview the docs at localhost:1313
