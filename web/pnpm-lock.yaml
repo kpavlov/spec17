@@ -204,8 +204,8 @@ importers:
         specifier: ^5.61.1
         version: 5.61.1
       svelte-check-native:
-        specifier: ~1.13.0
-        version: 1.13.0(typescript@7.0.2)
+        specifier: ~1.18.0
+        version: 1.18.2(typescript@7.0.2)
       typescript:
         specifier: ^7.0.2
         version: 7.0.2
@@ -713,38 +713,38 @@ packages:
     resolution: {integrity: sha512-pdUVfIWcK0kCgK831ibqkZDcL7I9zljjOu0TQFnA+fiQ6y1CYqYB7RkTOHHO45FGMg5P/Mvk/+4ToQ7gAYAL5Q==}
     engines: {node: '>=6.0.0'}
 
-  svelte-check-native-darwin-arm64@1.13.0:
-    resolution: {integrity: sha512-ErV75MjEhQa9biLJfLxNRCwk3Mj0U/GI5fLQKBrixLj3zMPGKiK0f17nNgZYuPVCzMlxWWrkC9UGPsbSU2B65w==}
+  svelte-check-native-darwin-arm64@1.18.2:
+    resolution: {integrity: sha512-bNEQi2mW9Nk5kflFyXx2Mv3RaYpYbCX75r/TNEHV+XBgwYQ8a1snvNrWO6ZDxPEcMv5Pqu7gYGdv+FgaGX8j3w==}
     engines: {node: '>=18'}
     cpu: [arm64]
     os: [darwin]
 
-  svelte-check-native-darwin-x64@1.13.0:
-    resolution: {integrity: sha512-Itv0EfNDCQfiyraAff23Dm/cNZpqwy4g1CPOH3MjKf5oUBSJ54xpbn1SG79toIoZmK4uEzThIftNuB0g/RoiTQ==}
+  svelte-check-native-darwin-x64@1.18.2:
+    resolution: {integrity: sha512-jxuVOMuU0tGCMNv4B1eHlee/rS3kSAnDSu4L11GVDwncafV32Ogtdcv+cNJHVQa39iB6tQBepGWIu38mgZ+heQ==}
     engines: {node: '>=18'}
     cpu: [x64]
     os: [darwin]
 
-  svelte-check-native-linux-arm64@1.13.0:
-    resolution: {integrity: sha512-xSQalJap0flxlwKoVhoX8i6fggh9WxG/gDSc7Ag2VfU3uKmXOgKrnuEeh5cD5y282SynToHcm2Kd9LnSniNPbw==}
+  svelte-check-native-linux-arm64@1.18.2:
+    resolution: {integrity: sha512-Z/z3DDAYtyQNJTXMStMGZunP2Pg4cdXz33tfteXP9vgDZsCv5ply43FhoVDfWIm8ontfHa1UydESU9CH3E/qzw==}
     engines: {node: '>=18'}
     cpu: [arm64]
     os: [linux, android]
 
-  svelte-check-native-linux-x64@1.13.0:
-    resolution: {integrity: sha512-cGaN6glHNdLAXoR5JaR6FCZfraDtob4aAvxijGwdQw1NePgzYt6X8VrEQYq4qMM9xWTiLFfEMly+7ijjIE5yFA==}
+  svelte-check-native-linux-x64@1.18.2:
+    resolution: {integrity: sha512-oOpYy9VFri5b51E9UVDuu4FC+KQboEHhbzEosNh2lernny+YN/1Cpu8sdKAquioTkH7/nn/Ex9oP/gyxbj9zbQ==}
     engines: {node: '>=18'}
     cpu: [x64]
     os: [linux]
 
-  svelte-check-native-win32-x64@1.13.0:
-    resolution: {integrity: sha512-ORkbzHIG6FVShQ6TRi1IJO0zXKC5KnKlrPOOfOgdR6uUnyDxMPAKQDeQqEGRMozcHVSIGSc5O3MtrXeTdG4h6A==}
+  svelte-check-native-win32-x64@1.18.2:
+    resolution: {integrity: sha512-aJl6kfSU5a2Kwyy89APuk+rkwzZwQ8dB+NnMH+Hdul70L93XMW0sBhN9y23BOROFn/Z+axLhor0cFXZZjsXF1g==}
     engines: {node: '>=18'}
     cpu: [x64]
     os: [win32]
 
-  svelte-check-native@1.13.0:
-    resolution: {integrity: sha512-HNe9qIX69U9SlYbUQeJGvsAPwuaXRq5SzrHD3tdVGWNpqWDjW3baPcFGIufx3F1kLkuRkVU/PyXtYOqmgZbSrg==}
+  svelte-check-native@1.18.2:
+    resolution: {integrity: sha512-j0ayO9zDV8WdqhGBRkOic8trzLLqG078jBwdX3fu8gL5A8F9DVEPDnKm9+kH2aiX2hLF53V8m9DXtd4tGyCaZQ==}
     engines: {node: '>=18'}
     hasBin: true
     peerDependencies:
@@ -1173,28 +1173,28 @@ snapshots:
 
   source-map-js@1.3.0: {}
 
-  svelte-check-native-darwin-arm64@1.13.0:
+  svelte-check-native-darwin-arm64@1.18.2:
     optional: true
 
-  svelte-check-native-darwin-x64@1.13.0:
+  svelte-check-native-darwin-x64@1.18.2:
     optional: true
 
-  svelte-check-native-linux-arm64@1.13.0:
+  svelte-check-native-linux-arm64@1.18.2:
     optional: true
 
-  svelte-check-native-linux-x64@1.13.0:
+  svelte-check-native-linux-x64@1.18.2:
     optional: true
 
-  svelte-check-native-win32-x64@1.13.0:
+  svelte-check-native-win32-x64@1.18.2:
     optional: true
 
-  svelte-check-native@1.13.0(typescript@7.0.2):
+  svelte-check-native@1.18.2(typescript@7.0.2):
     optionalDependencies:
-      svelte-check-native-darwin-arm64: 1.13.0
-      svelte-check-native-darwin-x64: 1.13.0
-      svelte-check-native-linux-arm64: 1.13.0
-      svelte-check-native-linux-x64: 1.13.0
-      svelte-check-native-win32-x64: 1.13.0
+      svelte-check-native-darwin-arm64: 1.18.2
+      svelte-check-native-darwin-x64: 1.18.2
+      svelte-check-native-linux-arm64: 1.18.2
+      svelte-check-native-linux-x64: 1.18.2
+      svelte-check-native-win32-x64: 1.18.2
       typescript: 7.0.2
 
   svelte@5.61.1:

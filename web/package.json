@@ -15,7 +15,7 @@
     "d3-force": "^3.0.1",
     "highlight.js": "^11.13.0",
     "svelte": "^5.61.1",
-    "svelte-check-native": "~1.13.0",
+    "svelte-check-native": "~1.18.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.4",
     "vite-plugin-singlefile": "^2.3.4"
