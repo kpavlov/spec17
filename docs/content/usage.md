@@ -93,6 +93,7 @@ Protect the review history if you use it for formal sign-off. A valid signature 
 - Add `.spec17/reviews/ @your-org/requirement-owners` to `CODEOWNERS` and require code-owner review on the default branch.
 - Require signed commits and forbid force pushes there.
 - To enforce additions only on the pull request diff, require CI to fail if `git diff --no-renames --name-status --diff-filter=DMT origin/main...HEAD -- .spec17/reviews/` prints any paths. Disabling rename detection makes a rename appear as a deletion and an addition. Fetch the base ref and its history before running the check.
+- Gate CI on evidence with `spec17 report --fail-on unimplemented,invalid_tests,spec_issues` (any key of the report's `problems`; exit 1 when one is non-zero), or use the repository's `action.yml` (`uses: kpavlov/spec17@v<version>` with `version:`; it checks the release archive's checksum, runs `doctor`, `report --fail-on` and optionally `check-approvals`). The action supports Linux x64 and arm64, macOS arm64, and Windows x64. These count evidence problems; run your tests separately.
 - Teams using signed reviews can also run `spec17 check-approvals` in CI. Configure Git to use an organization-managed signer list outside the checkout. Use the project's approval process to confirm that all in-scope changes and retirements were reviewed.
 
 For a release that needs formal sign-off, agree on the requirement changes and sign a Git tag on the accepted commit. Protect the release tag if you rely on it as a long-term reference. The tag signature authenticates the snapshot. The review process establishes its acceptance.
@@ -142,7 +143,7 @@ Where the text output names a requirement, it shows the start of its text, endin
 
 | Command | Use it to |
 | --- | --- |
-| `spec17 report` | Summarize tagged test coverage and problems across the project. |
+| `spec17 report` | Summarize tagged test coverage and problems across the project. `--fail-on KINDS` exits 1 when a named problem kind is non-zero. |
 | `spec17 status` | Summarize each spec or filter requirements by state with flags such as `--missing` or `--issues`. |
 | `spec17 status --changed [REF]` | List requirements touched by changes relative to a Git ref. The default is `HEAD`. |
 | `spec17 trace ID` | Look up a requirement's text, tagged tests, code citations, and related code. |
