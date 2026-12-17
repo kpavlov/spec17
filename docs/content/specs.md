@@ -65,7 +65,7 @@ These results describe the evidence found in the project. spec17 does not run te
 
 ## Requirement IDs
 
-Use an ID such as `ABC-12`, `REQ_001`, or `AC-1.2`. Start with a prefix of 2 to 10 uppercase letters or digits, beginning with a letter. Follow it with a hyphen or underscore and 1 to 5 digits, with optional dotted number parts. spec17 treats a nonbreaking hyphen (U+2011) as `-`.
+Use an ID such as `ABC-12`, `REQ_001`, `AC-1.2` or `REQ-AUTH-01`. Start with a prefix of 2 to 10 uppercase letters or digits, beginning with a letter, optionally followed by up to two more such parts. Follow it with a hyphen or underscore and 1 to 5 digits, with optional dotted number parts. spec17 treats a nonbreaking hyphen (U+2011) as `-`.
 
 spec17 excludes common tokens that resemble IDs, such as `UTF-8`, `ISO-8601`, and `RFC-2119`. It accepts IDs such as `HTTP-01` and `RFC-1`.
 
@@ -178,7 +178,7 @@ A link such as `[ADR-0003](decisions/0003-x.md)` identifies a reference document
 | `- ISO-8601 MUST — a date format` | spec17 excludes common tokens such as `ISO-8601`. |
 | `- **B-1** MUST read the input directory.` | The prefix needs at least two characters. |
 | `See STY-01 for details.` | The line refers to an ID without opening a requirement. |
-| `- **STY-01** is referenced here without a level.` | The bullet lacks a level. If the ID has no definition elsewhere, spec17 reports a spec issue. |
+| `- **STY-01** is referenced here without a level.` | The bullet lacks a level. If the ID is defined elsewhere, it is a reference to it; otherwise it is a spec issue, unless `default_level` is set in `spec17.json`: then it counts with that level. |
 
 ## Priority and effort
 

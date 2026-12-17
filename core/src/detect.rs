@@ -280,7 +280,7 @@ fn is_md(p: &Path) -> bool {
 
 /// Does markdown file `f` hold a requirement line, a block one (`### ID` with the level further down) too?
 fn has_requirement(f: &Path) -> bool {
-    crate::scan::read_text(f).is_some_and(|t| crate::scan::holds_requirement(&t))
+    crate::scan::read_text(f).is_some_and(|t| crate::scan::holds_requirement(&t, ""))
 }
 
 /// Decision-record folders of `root` that exist.

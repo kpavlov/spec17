@@ -1,0 +1,3 @@
+- **REQ-AUTH-01** MUST — an ID may have several alphabetic parts before the number.
+- REQ_AUTH_02 SHOULD — with underscores too.
+- `PAY-CARD-VISA-3` MAY — up to three parts.

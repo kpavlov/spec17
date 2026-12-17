@@ -12,3 +12,6 @@ import Testing
 @Test("[UTF-8] is no tag") func c() {
     #expect(true)
 }
+@Test("[REQ-AUTH-01] multi-part tag") func e() {
+    #expect(true)
+}

@@ -128,22 +128,25 @@ pub fn block_end(ls: &[String], n: usize) -> usize {
 }
 
 /// The level of the requirement on `line`, whose ID is followed by `rest`: on the line itself for a bullet or table row, anywhere
-/// in `more` (the block's other lines) for a heading or paragraph. `None`: no level, no requirement.
-pub fn level_of(line: &str, rest: &str, more: &[String]) -> Option<String> {
-    if LINE.opens_block.is_match(line) {
+/// in `more` (the block's other lines) for a heading or paragraph. `None`: no level, no requirement, unless `default` (the
+/// `default_level` of `spec17.json`, empty when unset) names one and some text follows the ID (`- **ABC-12** text`, `- ABC-12: text`, `- ABC-12 - text`).
+pub fn level_of(line: &str, rest: &str, more: &[String], default: &str) -> Option<String> {
+    let found = if LINE.opens_block.is_match(line) {
         LINE.block_level.find(&format!("{rest} {}", more.join(" "))).map(|x| x.as_str().to_uppercase())
     } else {
         LINE.level.find(rest).map(|x| x.as_str().to_string())
-    }
+    };
+    found.or_else(|| (!default.is_empty() && (!lead(rest, "").is_empty() || more.iter().any(|l| !l.trim().is_empty()))).then(|| default.to_string()))
 }
 
 /// Does `text` hold a requirement line (an ID with a level)?
-pub fn holds_requirement(text: &str) -> bool {
+// ponytail: discovery passes no `default`, so it stays level-strict: a repo of level-less lines uses a requirements file name or `specs`.
+pub fn holds_requirement(text: &str, default: &str) -> bool {
     if !text.lines().any(|l| LINE.head.is_match(l)) {
         return false;
     }
     let ls: Vec<String> = text.lines().map(str::to_owned).collect();
-    ls.iter().enumerate().any(|(i, l)| LINE.head.captures(l).is_some_and(|m| is_id(&m[1]) && level_of(l, &m[2], &ls[i + 1..block_end(&ls, i + 1)]).is_some()))
+    ls.iter().enumerate().any(|(i, l)| LINE.head.captures(l).is_some_and(|m| is_id(&m[1]) && level_of(l, &m[2], &ls[i + 1..block_end(&ls, i + 1)], default).is_some()))
 }
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
@@ -370,7 +373,8 @@ impl Rx {
 pub(crate) fn lead(rest: &str, level: &str) -> String {
     let sep = |c: char| c.is_whitespace() || "|:—–-".contains(c);
     let rest = rest.trim_start_matches(sep);
-    rest.strip_prefix(level).unwrap_or(rest).trim_start_matches(sep).trim_end_matches(|c: char| c.is_whitespace() || c == '|').to_string()
+    // a level is a whole word: `MUSTARD` keeps its `MUST`
+    rest.strip_prefix(level).filter(|r| !r.starts_with(|c: char| c.is_alphanumeric() || c == '_')).unwrap_or(rest).trim_start_matches(sep).trim_end_matches(|c: char| c.is_whitespace() || c == '|').to_string()
 }
 
 pub struct Project {
@@ -664,7 +668,7 @@ impl Project {
         let (line, id) = (&ls[n - 1], m[1].to_string());
         let j = block_end(ls, n);
         let rest: Vec<String> = ls[n..j].iter().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect();
-        let Some(level) = level_of(line, &m[2], &rest) else { return Err(id) };
+        let Some(level) = level_of(line, &m[2], &rest, &self.cfg.default_level) else { return Err(id) };
         let m1 = m.get(1).unwrap();
         let mut parts = vec![lead(&m[2], &level)];
         parts.extend(rest);
@@ -691,12 +695,19 @@ impl Project {
         Ok(Spec { id, file: file.into(), line: n, end: j, level, text, priority, effort, mark: mark.into(), done })
     }
 
+    // (SCAN-51)
+    /// Whether the requirement line `n` (1-based) of `ls`, matched as `m`, got its level from `default_level`.
+    pub(crate) fn defaulted(&self, ls: &[String], n: usize, m: &regex::Captures) -> bool {
+        !self.cfg.default_level.is_empty() && level_of(&ls[n - 1], &m[2], &ls[n..block_end(ls, n)], "").is_none()
+    }
+
     // (SCAN-01)
     /// {id: Spec} from `- **ABC-12** MUST — text` bullets (also `- ABC-12: text MUST …`, `1.`/`*` lists, `| ABC-12 | MUST | text |` rows), wrapped lines joined. A bullet ending in `(manual)`, `(later)` or
     /// `(deferred)` carries mark "manual" or "later"; struck-out bullets (`- ~~**ABC-12**`) are retired.
     /// Spec mistakes found on the way (duplicate ID, no level, marker not at the end) go to `problems`.
     pub fn specs(&self, problems: &mut Vec<Issue>) -> IndexMap<String, Spec> {
         let mut found: IndexMap<String, Spec> = IndexMap::new();
+        let mut defaulted: HashMap<String, String> = HashMap::new(); // id -> "file:line " of the level-less line holding it
         for f in self.spec_files() {
             let ls = self.lines(f);
             let gone = removed_lines(&ls);
@@ -721,6 +732,17 @@ impl Project {
                     }
                 };
                 let Spec { id, text, done, mark, .. } = &spec;
+                // (SCAN-51) a line with no level of its own (it got `default_level`) that names an ID defined elsewhere is a reference to it
+                let weak = self.defaulted(&ls, n, &m);
+                if weak && found.contains_key(id) {
+                    continue;
+                }
+                if weak {
+                    defaulted.insert(id.clone(), format!("{f}:{n} "));
+                } else if let Some(at) = defaulted.remove(id) {
+                    found.shift_remove(id); // the explicit definition replaces one that only had the default, and so do its diagnostics
+                    problems.retain(|p| !(p.id == *id && p.msg.starts_with(&at)));
+                }
                 let end = self.rx.mark.captures(text);
                 // an OpenSpec change restates a requirement of `openspec/specs/` it modifies: the change's text wins
                 let delta = |p: &str| p.starts_with("openspec/changes/");

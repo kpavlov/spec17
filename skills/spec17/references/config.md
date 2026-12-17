@@ -11,7 +11,7 @@ Also accepted:
 - **Tables:** `| ABC-12 | MUST | text |` rows.
 - **Headings and paragraphs:** `### ABC-12: title` headings or `**ABC-12** title` paragraphs, with the level (or EARS `shall`) anywhere in the block.
 - **OpenSpec:** `### Requirement: ABC-12 name`.
-- **IDs:** forms like `FR-001`, `AC-1.2` or `REQ_001`. `UTF-8` and `ISO-8601` are never IDs.
+- **IDs:** forms like `FR-001`, `AC-1.2`, `REQ_001` or `REQ-AUTH-01` (up to three parts before the number). `UTF-8` and `ISO-8601` are never IDs.
 
 A test links to a requirement by tagging its title with `[ABC-12]`. Source comments cite it as `(ABC-12)`.
 
@@ -44,6 +44,7 @@ At the repo root, set only the fields that need an override. For example, if Rus
 | `src`, `tests`, `ext` | Arrays of source folders, test folders and extensions without dots. A nonempty list replaces detection for that field. Include both languages' paths and extensions in a mixed repo. |
 | `profiles` | Language overrides or additions, described below. Unknown profile fields are errors. At the top level, the legacy keys `comment`, `decl`, `assert`, `off`, `case` and `test_files` are rejected; other unrecognized keys are ignored. |
 | `priority`, `effort` | Ordered arrays of regexes for requirement text. A nonempty list replaces the defaults. The first nonempty capture group 1, in pattern order, supplies the value. |
+| `default_level` | `MUST`, `SHOULD`, `MAY` or `SHALL`: the level of a requirement line that names none, when text follows the ID (`- **ABC-12** text`, `- ABC-12: text`, `- ABC-12 - text`). Unset, such a line is a spec issue and is not counted. Opt-in: a bullet like `- **FIX-12** fixed a crash` then counts too. A level-less line that repeats a defined ID is a reference to it. Folder discovery still needs a real level, so name the file in `specs` or use a requirements file name. |
 | `retired_prefixes` | Array of strings naming extra prefixes to check for dangling citations even after their requirements disappear. |
 | `codegraph` | Index path, default `.codegraph/codegraph.db`. |
 | `infra_paths` | Array of path prefixes under any source folder to exclude from uncovered-code candidates. |

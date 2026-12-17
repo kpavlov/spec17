@@ -17,6 +17,8 @@ pub struct Config {
     /// sets, any other adds an ecosystem (its comment markers, declaration, assertion and switched-off regexes).
     pub profiles: Vec<Map<String, Value>>,
     pub retired_prefixes: Vec<String>,
+    /// Level (MUST, SHOULD, MAY or SHALL) given to a requirement line that names none; empty = such a line is reported, not counted.
+    pub default_level: String,
     /// Priority and effort hints in requirement text: ordered regexes, capture group 1 is the value, the first match wins.
     /// Empty = the built-in patterns of `resources/spec_format.toml`; a list replaces them.
     pub priority: Vec<String>,
@@ -45,6 +47,10 @@ impl Config {
         } else {
             Config::default()
         };
+        cfg.default_level.make_ascii_uppercase();
+        if !["", "MUST", "SHOULD", "MAY", "SHALL"].contains(&cfg.default_level.as_str()) {
+            return Err(format!("{}: `default_level` must be MUST, SHOULD, MAY or SHALL, not {:?}", f.display(), cfg.default_level));
+        }
         if cfg.codegraph.is_empty() {
             cfg.codegraph = DEFAULT_DB.into();
         }

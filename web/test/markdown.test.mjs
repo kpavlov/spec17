@@ -19,6 +19,13 @@ test("the ID shapes of the scanner link whole, look-alikes do not", () => {
 });
 
 // [WEB-81]
+test("multi-part IDs link whole", () => {
+  const html = inline("REQ-AUTH-01 and REQ_AUTH_02, PAY-CARD-VISA-3.");
+  for (const id of ["REQ-AUTH-01", "REQ_AUTH_02", "PAY-CARD-VISA-3"]) assert.match(html, new RegExp(`data-id="${id}">${id}</a>`));
+  assert.doesNotMatch(html, /data-id="AUTH-01"/);
+});
+
+// [WEB-81]
 test("the look-alike list matches the scanner's", async () => {
   const { readFileSync } = await import("node:fs");
   const toml = readFileSync(new URL("../../core/resources/spec_format.toml", import.meta.url), "utf8");

@@ -2,3 +2,5 @@
 struct Style {}
 // (UNI‑03) with a non-breaking hyphen
 struct Uni {}
+// (PAY-CARD-VISA-3) a citation of a multi-part ID
+struct Pay {}

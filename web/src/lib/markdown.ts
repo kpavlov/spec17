@@ -3,7 +3,7 @@
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 // (WEB-81) the ID shapes and the look-alikes of core/resources/spec_format.toml
-export const ID = String.raw`\b[A-Z][A-Z0-9]{1,9}[-_]\d{1,5}(?:\.\d{1,4})*\b`;
+export const ID = String.raw`\b(?:[A-Z][A-Z0-9]{1,9}(?:-[A-Z][A-Z0-9]{1,9}){0,2}-|[A-Z][A-Z0-9]{1,9}(?:_[A-Z][A-Z0-9]{1,9}){0,2}_)\d{1,5}(?:\.\d{1,4})*\b`;
 export const NOT_ID = /^(?:UTF-\d{1,2}|UCS-\d|ISO-\d{3,5}|IEC-\d{3,5}|SHA-\d{1,3}|RFC-\d{3,4}|TLS-1\.\d|SSL-\d(?:\.\d)?|HTTP-[123](?:\.\d)?|CVE-\d{4}|CWE-\d{1,4}|PEP-\d{1,4}|JSR-\d{2,3}|JEP-\d{3}|ECMA-\d{3}|IEEE-\d{3,4}|COVID-19)$/;
 const TAG_OR_ID = new RegExp(String.raw`(<a\b[^>]*>.*?<\/a>|<[^>]+>)|(${ID})`, "g");
 
