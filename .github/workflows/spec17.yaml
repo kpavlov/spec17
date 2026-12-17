@@ -6,15 +6,20 @@ on:
 
 permissions:
   contents: read
+  pull-requests: write
 
 jobs:
-  evidence:
+  report:
+    name: spec17 report
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          persist-credentials: false
+      - run: bash scripts/test-action-summary.sh
       # Dogfood the checked-out action with the latest release.
       - uses: ./
         with:
           version: latest
+          pr-comment: true

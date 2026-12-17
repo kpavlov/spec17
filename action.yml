@@ -1,5 +1,5 @@
 name: spec17
-description: Check spec17 evidence (requirement coverage, spec issues, approvals). Evidence, not truth - it does not prove an implementation or a passing test.
+description: Check requirement coverage, spec issues and approvals. Run tests separately to verify behavior.
 inputs:
   version:
     description: Release version without the v (for example 0.12.0), or `latest`. Not needed with `binary`.
@@ -12,31 +12,45 @@ inputs:
     default: .
   fail-on:
     description: Comma-separated report problem kinds that fail the run (spec17 report --fail-on). Empty only prints the report.
-    # Enable this default after a release ships report --fail-on (absent in 0.12.0).
+    # (ACTION-04) Enable this default after a release ships report --fail-on (absent in 0.12.0).
     # default: unimplemented,invalid_tests,spec_issues
     default: ""
   check-approvals:
     description: Also run spec17 check-approvals (needs git's gpg.ssh.allowedSignersFile outside the checkout).
     default: "false"
+  summary:
+    description: Comma-separated job summary categories (changes, problems, coverage, codegraph, reviews).
+    default: changes,problems
+  pr-comment:
+    description: Post the job summary as a pull request comment (requires pull-requests write permission).
+    default: "false"
 runs:
   using: composite
   steps:
-    - shell: bash
+    - id: report
+      shell: bash
       env:
         V: ${{ inputs.version }}
         BIN: ${{ inputs.binary }}
         ROOT: ${{ inputs.root }}
         FAIL_ON: ${{ inputs.fail-on }}
         APPROVALS: ${{ inputs.check-approvals }}
+        SUMMARY: ${{ inputs.summary }}
+        PR_COMMENT: ${{ inputs.pr-comment }}
       run: |
         set -euo pipefail
+        # (ACTION-07) CLI output may contain text controlled by pull request authors.
+        command_token=$(openssl rand -hex 32)
+        printf '::stop-commands::%s\n' "$command_token"
+        trap 'printf "::%s::\n" "$command_token"' EXIT
+        # (ACTION-02) Select and verify a release binary, or use the supplied executable.
         case "$RUNNER_OS-$RUNNER_ARCH" in
           Linux-X64) t=linux-x86_64 ;; Linux-ARM64) t=linux-aarch64 ;;
           macOS-ARM64) t=darwin-aarch64 ;;
           Windows-X64) t=windows-x86_64 ;;
           *) echo "unsupported runner $RUNNER_OS-$RUNNER_ARCH"; exit 1 ;;
         esac
-        if [[ -n "$BIN" ]]; then s=$(realpath "$BIN"); else
+        if [[ -n "$BIN" ]]; then s=$(realpath -- "$BIN"); else
         if [[ "$V" = latest ]]; then
           V=$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/kpavlov/spec17/releases/latest)
           V=${V##*/v}
@@ -61,10 +75,74 @@ runs:
           s="$d/spec17"
         fi
         fi
+        # (ACTION-03) Run the selected checks and preserve failures.
         status=0
-        "$s" --root "$ROOT" doctor || status=1
+        "$s" --root="$ROOT" doctor || status=1
         set --
-        [[ -z "$FAIL_ON" ]] || set -- --fail-on "$FAIL_ON"
-        "$s" --root "$ROOT" report "$@" | tee -a "$GITHUB_STEP_SUMMARY" || status=1
-        if [[ "$APPROVALS" = true ]]; then "$s" --root "$ROOT" check-approvals || status=1; fi
+        [[ -z "$FAIL_ON" ]] || set -- "--fail-on=$FAIL_ON"
+        report=$("$s" --root="$ROOT" --json report "$@") || status=1
+        printf '%s\n' "$report"
+        # (ACTION-05) Link to the actual checked-out commit, including a subfolder root.
+        sections=${SUMMARY//[[:space:]]/}
+        listing='{}'
+        if [[ ",$sections," = *,coverage,* || ",$sections," = *,problems,* ]]; then
+          listing=$("$s" --root="$ROOT" --json status --all) || status=1
+        fi
+        base=""
+        prefix=""
+        origin=$(git -C "$ROOT" remote get-url origin 2>/dev/null || true)
+        server=${GITHUB_SERVER_URL:-https://github.com}
+        repo=${GITHUB_REPOSITORY:-}
+        if [[ "$server" =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?$ && "$repo" =~ ^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$ ]]; then
+          case "${origin%.git}" in
+            "$server/$repo"|"git@${server#https://}:$repo")
+              if commit=$(git -C "$ROOT" rev-parse --verify HEAD^{commit} 2>/dev/null) && [[ "$commit" =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ ]] && prefix=$(git -C "$ROOT" rev-parse --show-prefix 2>/dev/null); then
+                base="$server/$repo/blob/$commit"
+              fi ;;
+          esac
+        fi
+        # (ACTION-06) Compare PRs to their merge base, pushes to the previous commit.
+        changes='null'
+        compare=""
+        if [[ ",$sections," = *,changes,* ]]; then
+          if [[ -f "${GITHUB_EVENT_PATH:-}" ]]; then
+            previous=$(jq -r '.pull_request.base.sha // .before // empty' "$GITHUB_EVENT_PATH")
+            if [[ "$previous" =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ ]]; then
+              if [[ "${GITHUB_EVENT_NAME:-}" = pull_request* ]]; then
+                compare=$(git -C "$ROOT" merge-base HEAD "$previous" 2>/dev/null || true)
+              else
+                compare=$(git -C "$ROOT" rev-parse --verify "$previous^{commit}" 2>/dev/null || true)
+              fi
+            fi
+          else
+            compare=$(git -C "$ROOT" rev-parse --verify HEAD^ 2>/dev/null || true)
+          fi
+          if [[ -n "$compare" ]]; then
+            changes=$("$s" --root="$ROOT" --json changes --ref "$compare" --no-untracked) || status=1
+            printf '%s\n' "$changes"
+          fi
+        fi
+        # (ACTION-01) Keep the structured report in the log and a compact summary in the job.
+        if markdown=$(printf '%s\n' "$report" "$listing" "$changes" | jq -ers --arg base "$base" --arg prefix "$prefix" \
+          --arg compare "$compare" --arg sections "$sections" -f "$GITHUB_ACTION_PATH/scripts/action-summary.jq"); then
+          printf '%s\n' "$markdown" | tee -a "$GITHUB_STEP_SUMMARY" || status=1
+          # (ACTION-08) Preserve the rendered summary for a separate, authenticated step.
+          if [[ "$PR_COMMENT" = true && "${GITHUB_EVENT_NAME:-}" = pull_request ]]; then
+            if comment_file=$(mktemp "${RUNNER_TEMP}/spec17-summary.XXXXXX") && printf '%s\n' "$markdown" > "$comment_file" &&
+              printf 'summary-file=%s\n' "$comment_file" >> "$GITHUB_OUTPUT"; then
+              :
+            fi
+          fi
+        else
+          status=1
+        fi
+        if [[ "$APPROVALS" = true ]]; then "$s" --root="$ROOT" check-approvals || status=1; fi
         exit $status
+    - name: Post PR summary
+      if: ${{ !cancelled() && inputs.pr-comment == 'true' && github.event_name == 'pull_request' }}
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_ENTERPRISE_TOKEN: ${{ github.token }}
+        SUMMARY_FILE: ${{ steps.report.outputs.summary-file }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/comment-pr.sh"

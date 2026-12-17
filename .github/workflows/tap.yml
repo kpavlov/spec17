@@ -1,5 +1,5 @@
 name: tap
-# (NFR-10) Generate the formula after all uploads and before manual promotion.
+# (CI-10) Generate the formula after all uploads and before manual promotion.
 on:
   workflow_dispatch:
     inputs:

@@ -1,6 +1,6 @@
 // Release builds embed web/dist, so build it first. SKIP_WEB_BUILD=1 when dist is already built (CI, `make build`).
 fn main() {
-    // (NFR-08) Only the dev release recipe supplies build provenance.
+    // (CI-08) Only the dev release recipe supplies build provenance.
     println!("cargo:rerun-if-env-changed=SPEC17_DEV_HASH");
     println!("cargo:rerun-if-env-changed=SPEC17_DEV_DATE");
     let mut version = std::env::var("CARGO_PKG_VERSION").unwrap();

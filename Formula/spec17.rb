@@ -28,7 +28,7 @@ class Spec17 < Formula
 
   conflicts_with "spec17-dev", because: "both install a spec17 binary"
 
-  # (NFR-13) HEAD is available before the first tagged release.
+  # (CI-13) HEAD is available before the first tagged release.
   head do
     url "https://github.com/kpavlov/spec17.git", branch: "main"
     depends_on "node" => :build
