@@ -47,9 +47,10 @@ impl Config {
         } else {
             Config::default()
         };
-        cfg.default_level.make_ascii_uppercase();
+        let given = std::mem::take(&mut cfg.default_level);
+        cfg.default_level = given.trim().to_ascii_uppercase();
         if !["", "MUST", "SHOULD", "MAY", "SHALL"].contains(&cfg.default_level.as_str()) {
-            return Err(format!("{}: `default_level` must be MUST, SHOULD, MAY or SHALL, not {:?}", f.display(), cfg.default_level));
+            return Err(format!("{}: `default_level` must be MUST, SHOULD, MAY or SHALL, not {given:?}", f.display()));
         }
         if cfg.codegraph.is_empty() {
             cfg.codegraph = DEFAULT_DB.into();

@@ -210,6 +210,7 @@ spec17 detects the project layout by default. Put `spec17.json` at the project r
 
 | Other field | Use it to |
 | --- | --- |
+| `default_level` | Give `MUST`, `SHOULD`, `MAY` or `SHALL` to a requirement line that names no level, when text follows the ID. Unset, such a line is a spec issue. Opt-in: a bullet like `- **FIX-12** fixed a crash` then counts too. Empty or blank counts as unset; any other value is a config error. Only a generic `docs/` and the repo-wide fallback need a line with a real level to be found; a dedicated folder such as `specs/` or `requirements/` is found by its name. Elsewhere, use a requirements file name directly in the repo root or `docs/`, or name the file in `specs`. |
 | `retired_prefixes` | Keep reporting dangling references after retiring an entire ID prefix. |
 | `codegraph` | Set the index path. The default is `.codegraph/codegraph.db`. |
 | `infra_paths` | Set path prefixes under any source folder that `uncovered` treats as infrastructure. |

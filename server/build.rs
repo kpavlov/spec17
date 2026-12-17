@@ -15,6 +15,7 @@ fn main() {
     }
     println!("cargo:rustc-env=SPEC17_VERSION={version}");
 
+    println!("cargo:rerun-if-changed=../core/resources/not_ids.json");
     println!("cargo:rerun-if-changed=../web/src");
     println!("cargo:rerun-if-changed=../web/index.html");
     println!("cargo:rerun-if-changed=../web/package.json");
