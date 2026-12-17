@@ -138,7 +138,7 @@ else . end
    else "Code with no requirement: **\(.uncovered.units) units / \(.uncovered.lines) lines / \(.uncovered.files | length) files**.",
      (if .uncovered.files | length > 0 then
        "", "| File | Units | Lines |", "| --- | ---: | ---: |",
-       (.uncovered.files[:10][] | "| \(location(.file; .units[0].lo)) | \(.units | length) | \(.lines) |"),
+       (.uncovered.files[:10][] | "| \(location(.units[0].file; .units[0].lo)) | \(.units | length) | \(.lines) |"),
        (if .uncovered.files | length > 10 then "", "Showing 10 of \(.uncovered.files | length) files. See the JSON report in the job log." else empty end)
      else empty end)
    end),
