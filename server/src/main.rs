@@ -89,6 +89,9 @@ enum Cmd {
         /// Lines per problem section.
         #[arg(long, default_value_t = 12)]
         limit: usize,
+        /// Exit 1 when any of these problem kinds (comma-separated, as in `--json`'s `problems`) is non-zero, e.g. unimplemented,invalid_tests,spec_issues.
+        #[arg(long, value_delimiter = ',')]
+        fail_on: Vec<String>,
     },
     /// Per-spec summary, or one line per requirement with a list flag.
     Status(StatusArgs),
@@ -520,7 +523,7 @@ fn run(cli: Cli) -> Result<u8, String> {
     }
     // (API-14) the CLI is one more client of the tools: what MCP returns, printed
     let (name, args) = match &cmd {
-        Cmd::Report { limit } => ("report", json!({"limit": limit})),
+        Cmd::Report { limit, .. } => ("report", json!({"limit": limit})),
         Cmd::Status(s) => match (&s.overlap, &s.uncovered) {
             (Some(p), _) => ("overlap", json!({"path": p})),
             (_, Some(p)) => ("uncovered", json!({"path": p})),
@@ -558,6 +561,13 @@ fn run(cli: Cli) -> Result<u8, String> {
     if let Cmd::Trace { codegraph: true, .. } = cmd && let Some(q) = data["query"].as_str().filter(|q| !q.is_empty()) {
         let root = spec17_core::scan::Project::open(cli.root.as_deref())?.root;
         let _ = std::process::Command::new("codegraph").args(["explore", q]).current_dir(root).status();
+    }
+    // (API-32) report --fail-on: an unknown kind is an error, a named kind with problems exits 1
+    if let Cmd::Report { fail_on, .. } = &cmd {
+        if let Some(k) = fail_on.iter().find(|k| data["problems"].get(k.as_str()).is_none()) {
+            return Err(format!("unknown problem kind `{k}`"));
+        }
+        if fail_on.iter().any(|k| data["problems"][k.as_str()].as_u64().unwrap_or(0) > 0) { return Ok(1) }
     }
     // (API-29) check-approvals fails when it lists anything
     Ok(u8::from(matches!(cmd, Cmd::CheckApprovals) && data["rows"].as_array().is_some_and(|r| !r.is_empty())))
@@ -686,7 +696,7 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
-    #[doc = "[API-14]"]
+    #[doc = "[API-14, API-32]"]
     #[test]
     fn cli_commands_run_the_tools() {
         // its own repo: it runs git and edits a spec, which the shared `repo()` fixture must not see
@@ -704,6 +714,10 @@ mod tests {
             assert_eq!(go(ok), Ok(0), "{ok:?}");
         }
         assert_eq!(go(&["trace", "NOPE-1"]), Ok(1));
+        // (API-32) the fixture has due requirements and no tests
+        assert_eq!(go(&["report", "--fail-on", "unimplemented"]), Ok(1));
+        assert_eq!(go(&["report", "--fail-on", "invalid_tests,spec_issues"]), Ok(0));
+        assert!(go(&["report", "--fail-on", "typo"]).is_err());
         assert!(go(&["diff", "nope.md"]).is_err(), "a file `changes` does not list is refused");
     }
 

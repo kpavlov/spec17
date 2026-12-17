@@ -1,0 +1,68 @@
+name: spec17
+description: Check spec17 evidence (requirement coverage, spec issues, approvals). Evidence, not truth - it does not prove an implementation or a passing test.
+inputs:
+  version:
+    description: Release version without the v (for example 0.12.0), or `latest`. Not needed with `binary`.
+    default: ""
+  binary:
+    description: Path to a spec17 binary you built; skips the download.
+    default: ""
+  root:
+    description: Repository folder to check.
+    default: .
+  fail-on:
+    description: Comma-separated report problem kinds that fail the run (spec17 report --fail-on). Empty only prints the report.
+    default: unimplemented,invalid_tests,spec_issues
+  check-approvals:
+    description: Also run spec17 check-approvals (needs git's gpg.ssh.allowedSignersFile outside the checkout).
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        V: ${{ inputs.version }}
+        BIN: ${{ inputs.binary }}
+        ROOT: ${{ inputs.root }}
+        FAIL_ON: ${{ inputs.fail-on }}
+        APPROVALS: ${{ inputs.check-approvals }}
+      run: |
+        set -euo pipefail
+        case "$RUNNER_OS-$RUNNER_ARCH" in
+          Linux-X64) t=linux-x86_64 ;; Linux-ARM64) t=linux-aarch64 ;;
+          macOS-ARM64) t=darwin-aarch64 ;;
+          Windows-X64) t=windows-x86_64 ;;
+          *) echo "unsupported runner $RUNNER_OS-$RUNNER_ARCH"; exit 1 ;;
+        esac
+        if [[ -n "$BIN" ]]; then s=$(realpath "$BIN"); else
+        if [[ "$V" = latest ]]; then
+          V=$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/kpavlov/spec17/releases/latest)
+          V=${V##*/v}
+        fi
+        [[ "$V" =~ ^[0-9][0-9A-Za-z.+-]*$ ]] || { echo "bad version: $V"; exit 1; }
+        if [[ "$RUNNER_OS" = Windows ]]; then
+          f=spec17-$V-$t.zip
+        else
+          f=spec17-$V-$t.tar.gz
+        fi
+        d=$(mktemp -d)
+        curl -fsSL -o "$d/$f" "https://github.com/kpavlov/spec17/releases/download/v$V/$f"
+        curl -fsSL -o "$d/$f.sha256" "https://github.com/kpavlov/spec17/releases/download/v$V/$f.sha256"
+        read -r expected _ < "$d/$f.sha256"
+        actual=$(if command -v sha256sum >/dev/null; then sha256sum "$d/$f"; else shasum -a 256 "$d/$f"; fi)
+        [[ "${actual%% *}" = "$expected" ]] || { echo "checksum mismatch for $f"; exit 1; }
+        if [[ "$RUNNER_OS" = Windows ]]; then
+          (cd "$d" && 7z x "$f" spec17.exe)
+          s="$d/spec17.exe"
+        else
+          tar xzf "$d/$f" -C "$d" spec17
+          s="$d/spec17"
+        fi
+        fi
+        status=0
+        "$s" --root "$ROOT" doctor || status=1
+        set --
+        [[ -z "$FAIL_ON" ]] || set -- --fail-on "$FAIL_ON"
+        "$s" --root "$ROOT" report "$@" | tee -a "$GITHUB_STEP_SUMMARY" || status=1
+        if [[ "$APPROVALS" = true ]]; then "$s" --root "$ROOT" check-approvals || status=1; fi
+        exit $status
