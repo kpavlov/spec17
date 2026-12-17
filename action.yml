@@ -123,8 +123,18 @@ runs:
           fi
         fi
         # (ACTION-01) Keep the structured report in the log and a compact summary in the job.
-        if markdown=$(printf '%s\n' "$report" "$listing" "$changes" | jq -ers --arg base "$base" --arg prefix "$prefix" \
+        # (ACTION-03) (ACTION-08) A report that emits no JSON (for example a malformed spec17.json) still gets a summary and comment.
+        if ! printf '%s' "$report" | jq -e 'type == "object"' >/dev/null 2>&1; then
+          status=1
+          markdown=$'## spec17 report\n\n❌ **spec17 report failed and produced no JSON.** See the job log for the error.\n\n[spec17 website](https://spec17.dev/)'
+          ok=true
+        elif markdown=$(printf '%s\n' "$report" "$listing" "$changes" | jq -ers --arg base "$base" --arg prefix "$prefix" \
           --arg compare "$compare" --arg sections "$sections" -f "$GITHUB_ACTION_PATH/scripts/action-summary.jq"); then
+          ok=true
+        else
+          ok=false
+        fi
+        if [[ "$ok" = true ]]; then
           printf '%s\n' "$markdown" | tee -a "$GITHUB_STEP_SUMMARY" || status=1
           # (ACTION-08) Preserve the rendered summary for a separate, authenticated step.
           if [[ "$PR_COMMENT" = true && "${GITHUB_EVENT_NAME:-}" = pull_request ]]; then

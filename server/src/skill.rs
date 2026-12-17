@@ -113,11 +113,7 @@ fn write_config(f: &Path, m: Map<String, Value>) -> Result<(), String> {
 /// dangling symlink is an error, not something to replace.
 fn replace_file(f: &Path, text: &str) -> std::io::Result<()> {
     use std::io::Write;
-    let target = match f.canonicalize() {
-        Ok(t) => t,
-        Err(_) if std::fs::symlink_metadata(f).is_ok() => return Err(std::io::Error::other("a symlink to nothing, left untouched")),
-        Err(_) => f.to_path_buf(),
-    };
+    let target = resolve(f)?;
     static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let mut tmp = target.clone().into_os_string();
     tmp.push(format!(".{}.{}.tmp", std::process::id(), SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
@@ -242,7 +238,7 @@ pub fn add_codegraph(base: &Path) -> Result<(PathBuf, McpChange), String> {
 
 fn add_server(base: &Path, name: &str, entry: Value, replace: bool) -> Result<(PathBuf, McpChange), String> {
     let f = base.join(".mcp.json");
-    let target = resolve(&f)?;
+    let target = resolve(&f).map_err(|e| format!("{}: {e}", f.display()))?;
     // a no-op takes no lock, so it works in a folder this user cannot write; a change rereads under the lock
     if read_config(&target)?.and_then(|m| m.get("mcpServers")?.get(name).cloned()).is_some_and(|v| v == entry || !replace) {
         return Ok((f, McpChange::Unchanged));
@@ -251,11 +247,23 @@ fn add_server(base: &Path, name: &str, entry: Value, replace: bool) -> Result<(P
 }
 
 /// The file `f` stands for, resolved once before anything is read: a symlink to nothing is refused, not followed and recreated.
-fn resolve(f: &Path) -> Result<PathBuf, String> {
-    match f.canonicalize() {
-        Ok(t) => Ok(t),
-        Err(_) if std::fs::symlink_metadata(f).is_ok() => Err(format!("{}: a symlink to nothing, left untouched", f.display())),
-        Err(_) => Ok(f.to_path_buf()),
+fn resolve(f: &Path) -> std::io::Result<PathBuf> {
+    use std::io::ErrorKind::NotFound;
+    // Inspect the file first: another install may create it between filesystem calls.
+    match f.symlink_metadata() {
+        Ok(m) if m.is_symlink() => f.canonicalize().map_err(|e| {
+            if e.kind() == NotFound { std::io::Error::other("a symlink to nothing, left untouched") } else { e }
+        }),
+        Ok(_) => f.canonicalize(),
+        Err(e) if e.kind() == NotFound => {
+            let parent = f.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+            match parent.canonicalize() {
+                Ok(p) => Ok(p.join(f.file_name().unwrap())),
+                Err(e) if e.kind() == NotFound => Ok(f.to_path_buf()),
+                Err(e) => Err(e),
+            }
+        }
+        Err(e) => Err(e),
     }
 }
 
@@ -291,7 +299,7 @@ pub fn remove_codegraph(base: &Path) -> Result<(PathBuf, McpChange), String> {
 
 fn remove_server(base: &Path, name: &str) -> Result<(PathBuf, McpChange), String> {
     let f = base.join(".mcp.json");
-    let target = resolve(&f)?;
+    let target = resolve(&f).map_err(|e| format!("{}: {e}", f.display()))?;
     if !read_config(&target)?.is_some_and(|m| m.get("mcpServers").and_then(|s| s.get(name)).is_some()) {
         return Ok((f, McpChange::Absent)); // nothing to remove: no lock, as in `add_server`
     }
@@ -819,15 +827,23 @@ mod tests {
     #[test]
     fn concurrent_installs_keep_every_entry() {
         let d = tmp("race");
-        std::thread::scope(|s| {
-            for i in 0..8 {
-                let d = &d;
-                s.spawn(move || if i % 2 == 0 { add_mcp(d, 1234).unwrap() } else { add_codegraph(d).unwrap() });
-            }
-        });
-        let m = read_config(&d.join(".mcp.json")).unwrap().unwrap();
-        assert!(m["mcpServers"].get(NAME).is_some() && m["mcpServers"].get(CODEGRAPH).is_some(), "{m:?}");
-        assert!(std::fs::read_dir(&d).unwrap().all(|e| e.unwrap().file_name() == ".mcp.json"), "no lock or temp file stays");
+        for _ in 0..20 {
+            let start = std::sync::Barrier::new(8);
+            std::thread::scope(|s| {
+                for i in 0..8 {
+                    let (d, start) = (&d, &start);
+                    s.spawn(move || {
+                        start.wait();
+                        if i % 2 == 0 { add_mcp(d, 1234).unwrap() } else { add_codegraph(d).unwrap() }
+                    });
+                }
+            });
+            let f = d.join(".mcp.json");
+            let m = read_config(&f).unwrap().unwrap();
+            assert!(m["mcpServers"].get(NAME).is_some() && m["mcpServers"].get(CODEGRAPH).is_some(), "{m:?}");
+            assert!(std::fs::read_dir(&d).unwrap().all(|e| e.unwrap().file_name() == ".mcp.json"), "no lock or temp file stays");
+            std::fs::remove_file(f).unwrap();
+        }
     }
 
     #[doc = "[SETUP-16]"]
