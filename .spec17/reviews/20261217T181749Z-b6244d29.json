@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "canonical": 2,
+  "decision": "approve",
+  "by": "Konstantin Pavlov",
+  "via": "dashboard",
+  "at": "2026-12-17T18:17:49Z",
+  "commit": "88c1e73899f4ab5f11f6e1b1c33a0445e5e1672d",
+  "note": "",
+  "signoff": {
+    "method": "dashboard"
+  },
+  "requirements": {
+    "ACTION-02": {
+      "digest": "sha256:6c01d041e3566ecea56eb8976354efe23615a95ba797735fbc564c604489f0b2",
+      "level": "MUST",
+      "text": "support Linux x64 and arm64, macOS arm64, and Windows x64 only. Use the supplied `binary` or download the platform archive for an explicit `version` or `latest`; verify its SHA-256 checksum before extracting the executable. (manual)"
+    }
+  }
+}

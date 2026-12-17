@@ -1,5 +1,5 @@
 name: prerelease
-# (NFR-02) Build Linux and Windows for an existing tag. macOS uploads to the same prerelease.
+# (CI-02) Build Linux and Windows for an existing tag. macOS uploads to the same prerelease.
 on:
   workflow_dispatch:
     inputs:
@@ -24,7 +24,7 @@ jobs:
         run: |
           set -euo pipefail
           V=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-          # (NFR-03) Read the version from the tagged checkout.
+          # (CI-03) Read the version from the tagged checkout.
           case "$TAG" in "v$V" | "v$V"-?*) ;; *) echo "tag $TAG does not match the Cargo version v$V"; exit 1 ;; esac
           gh release view "$TAG" >/dev/null 2>&1 \
             || gh release create "$TAG" --prerelease --generate-notes --title "${TAG#v}" --verify-tag \
@@ -78,7 +78,7 @@ jobs:
           (cd dist && for f in "$N".*; do sha256sum "$f" > "$f.sha256"; done)
       - name: Upload to the prerelease
         run: |
-          # (NFR-04) Recheck after the build in case someone promoted the release.
+          # (CI-04) Recheck after the build in case someone promoted the release.
           [ "$(gh release view "$TAG" --json isPrerelease,isDraft --jq '.isPrerelease and (.isDraft | not)')" = true ] \
             || { echo "$TAG must be a published prerelease"; exit 1; }
           gh release upload "$TAG" dist/* --clobber

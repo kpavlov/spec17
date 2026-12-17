@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "canonical": 2,
+  "decision": "approve",
+  "by": "Konstantin Pavlov",
+  "signer": "1517853+kpavlov@users.noreply.github.com",
+  "via": "dashboard",
+  "at": "2026-12-17T18:17:23Z",
+  "commit": "88c1e73899f4ab5f11f6e1b1c33a0445e5e1672d",
+  "note": "",
+  "signoff": {
+    "method": "dashboard"
+  },
+  "requirements": {
+    "ACTION-01": {
+      "digest": "sha256:40e6dcda6b88d9c8472fb50358e59853f8efa2e3573ece403c66997edf53c929",
+      "level": "SHOULD",
+      "text": "the GitHub Action formats the JSON report as a Markdown job summary with requirement and tagged-test coverage counts, evidence problem counts, and uncovered units, lines and files when available. Indicate unavailable CodeGraph evidence. Preserve the report exit status as a failure even when the summary is written successfully. (manual)"
+    }
+  }
+}

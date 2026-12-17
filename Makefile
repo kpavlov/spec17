@@ -72,7 +72,7 @@ uninstall:
 
 # one tarball per OS/arch: build on that OS (rusqlite is bundled, so only a C compiler is needed); CI does the others.
 # On macOS the binary is signed first, so an archive always holds a signed one.
-# (NFR-07) Distribution builds use both lockfiles and embed a freshly built dashboard.
+# (CI-07) Distribution builds use both lockfiles and embed a freshly built dashboard.
 release-build:
 	cd web && pnpm install --frozen-lockfile && pnpm run build
 	SKIP_WEB_BUILD=1 cargo build --release --locked -p spec17
@@ -107,7 +107,7 @@ upload: check-tag
 	  || { echo "$(TAG) must be a published prerelease"; exit 1; }
 	gh release upload "$(TAG)" $(call archive,$(VERSION)) $(call archive,$(VERSION)).sha256 --clobber
 
-# (NFR-05) Keep the rolling edge release, with a distinct archive for each dev build.
+# (CI-05) Keep the rolling edge release, with a distinct archive for each dev build.
 upload-edge: release-dev
 
 release-dev: DEV_STAMP := $(shell date -u '+%Y%m%d%H%M%S %Y-%m-%dT%H:%M:%SZ')

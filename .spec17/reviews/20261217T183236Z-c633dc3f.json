@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "canonical": 2,
+  "decision": "approve",
+  "by": "Konstantin Pavlov",
+  "signer": "1517853+kpavlov@users.noreply.github.com",
+  "via": "dashboard",
+  "at": "2026-12-17T18:32:36Z",
+  "commit": "16506aa7a698ff946d2174b3027ac411d4dbde4a",
+  "note": "",
+  "signoff": {
+    "method": "dashboard"
+  },
+  "requirements": {
+    "ACTION-07": {
+      "digest": "sha256:fbfdbdcf16cd14ca891d1f61f3ca336ab6f910fdb8c80bcbe437a90e01dcc044",
+      "level": "MUST",
+      "text": "treat repository-derived text as data. Escape HTML and Markdown in summary cells, encode file URL segments, restrict links to the known GitHub repository and validated commit, and disable GitHub workflow command interpretation while logging untrusted CLI output. (manual)"
+    }
+  }
+}
