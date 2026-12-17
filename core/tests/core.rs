@@ -862,23 +862,56 @@ fn lenient_spec_formats() {
 #[doc = "[SCAN-51]"]
 #[test]
 fn a_level_less_line_counts_only_with_a_default_level_and_some_text() {
-    let reqs = "# Requirements\n\n- **REQ-AUTH-01** A visitor can register with an email.\n- **REQ-AUTH-02**: Emails are unique.\n- **REQ-AUTH-02** Mentioned again, without a level.\n- **REQ-AUTH-03** - Is mentioned first.\n- **REQ-AUTH-03** SHOULD — then defined.\n- **REQ-AUTH-04**\n- **FIX-12** fixed a crash\n";
+    let reqs = "# Requirements\n\n- **REQ-AUTH-01** A visitor can register with an email.\n- **REQ-AUTH-02**: Emails are unique.\n- **REQ-AUTH-02** Mentioned again, without a level.\n- **REQ-AUTH-03** - Is mentioned first.\n- **REQ-AUTH-03** SHOULD — then defined.\n- **REQ-AUTH-04**\n- **FIX-12** fixed a crash\n- **REQ-AUTH-05** MUSTARD is a condiment\n- **REQ-AUTH-06** one (later) two\n- **REQ-AUTH-06** MUST — two.\n";
     let d = scratch("default-level");
     write(&d, "docs/requirements.md", reqs);
     let levels = |a: &Analysis| a.s.values().map(|s| (s.id.clone(), s.level.clone())).collect::<Vec<_>>();
     let a = Analysis::load(Some(&d)).unwrap();
-    assert_eq!(levels(&a), [("REQ-AUTH-03".into(), "SHOULD".into())]); // without the setting only a line with a level counts
+    assert_eq!(levels(&a), [("REQ-AUTH-03".into(), "SHOULD".into()), ("REQ-AUTH-06".into(), "MUST".into())]); // without the setting only a line with a level counts
     assert!(a.issues.iter().any(|x| x.id == "REQ-AUTH-01" && x.uncounted));
     write(&d, "spec17.json", r#"{"default_level": "must"}"#);
     let a = Analysis::load(Some(&d)).unwrap();
     // a level-less repeat of a defined ID is a reference, an explicit definition replaces a level-less one, an ID with no text is no requirement
     let must = |i: &str| (i.to_string(), "MUST".to_string());
-    assert_eq!(levels(&a), [must("REQ-AUTH-01"), must("REQ-AUTH-02"), ("REQ-AUTH-03".into(), "SHOULD".into()), must("FIX-12")]);
+    assert_eq!(levels(&a), [must("REQ-AUTH-01"), must("REQ-AUTH-02"), ("REQ-AUTH-03".into(), "SHOULD".into()), must("FIX-12"), must("REQ-AUTH-05"), must("REQ-AUTH-06")]);
+    assert_eq!(a.s["REQ-AUTH-05"].text, "MUSTARD is a condiment"); // a level is a whole word
+    assert!(a.issues.iter().all(|x| x.id != "REQ-AUTH-06"), "{:?}", a.issues); // the replaced line's diagnostics go with it
     assert_eq!(a.issues.iter().filter(|x| x.uncounted).map(|x| x.id.as_str()).collect::<Vec<_>>(), ["REQ-AUTH-04"]);
     write(&d, "spec17.json", r#"{"default_level": "may"}"#);
     assert_eq!(levels(&Analysis::load(Some(&d)).unwrap())[0].1, "MAY");
     write(&d, "spec17.json", r#"{"default_level": "VERY"}"#);
     assert!(Analysis::load(Some(&d)).is_err_and(|e| e.contains("default_level")));
+}
+
+#[doc = "[SCAN-51]"]
+#[test]
+fn changes_read_level_less_lines_as_the_scan_does() {
+    use spec17_core::ChangeOpts;
+    let d = scratch("changes-default-level");
+    write(&d, "spec17.json", r#"{"default_level":"must"}"#);
+    write(&d, "specs/a.md", "- **AAA-01** mentioned first\n- **AAA-01** SHOULD — defined.\n");
+    git_in(&d, &["init", "-q"]);
+    git_in(&d, &["add", "."]);
+    git_in(&d, &["commit", "-qm", "base"]);
+    write(&d, "specs/a.md", "- **AAA-01** mentioned first\n- **AAA-01** SHOULD — defined, reworded.\n");
+    let c = Analysis::load(Some(&d)).unwrap().changes(&ChangeOpts::default()).unwrap();
+    let r = c.requirements.iter().find(|r| r.id == "AAA-01").unwrap();
+    let side = |s: &Option<spec17_core::scan::Spec>| s.as_ref().map(|s| (s.level.clone(), s.text.clone()));
+    assert_eq!(side(&r.before), Some(("SHOULD".into(), "defined.".into())));
+    assert_eq!(side(&r.after), Some(("SHOULD".into(), "defined, reworded.".into())));
+    // a deleted file that held only level-less lines is a spec change with the setting, and unseen without it
+    for (cfg, kinds) in [(r#"{"default_level":"must"}"#, vec!["spec"]), ("{}", vec![])] {
+        let d = scratch("deleted-level-less");
+        write(&d, "spec17.json", cfg);
+        write(&d, "docs/behaviour.md", "- **AAA-01** one thing\n");
+        write(&d, "README.md", "hello\n");
+        git_in(&d, &["init", "-q"]);
+        git_in(&d, &["add", "."]);
+        git_in(&d, &["commit", "-qm", "base"]);
+        git_in(&d, &["rm", "-q", "docs/behaviour.md"]);
+        let c = Analysis::load(Some(&d)).unwrap().changes(&ChangeOpts::default()).unwrap();
+        assert_eq!(c.files.iter().map(|f| f.kind.as_str()).collect::<Vec<_>>(), kinds, "{cfg}");
+    }
 }
 
 /// A small repo of `core/test-data` (see its README).

@@ -362,7 +362,7 @@ impl<'a> Kinds<'a> {
         let ext = f.rsplit_once('.').is_some_and(|(_, x)| self.p.cfg.ext.iter().any(|y| y == x));
         let test = gone && ext && self.p.is_test_path(f);
         [
-            ("spec", self.specs.contains(f) || (gone && f.ends_with(".md") && (self.p.spec_paths().into_iter().any(under) || at.iter().any(|r| self.p.git(&["show", &format!("{r}:./{f}")]).is_ok_and(|t| crate::scan::holds_requirement(&t)))))),
+            ("spec", self.specs.contains(f) || (gone && f.ends_with(".md") && (self.p.spec_paths().into_iter().any(under) || at.iter().any(|r| self.p.git(&["show", &format!("{r}:./{f}")]).is_ok_and(|t| crate::scan::holds_requirement(&t, &self.p.cfg.default_level)))))),
             ("test", self.tests.contains(f) || test),
             ("src", self.src.contains(f) || (gone && ext && !test && self.p.cfg.src.iter().any(|d| under(d)))),
         ].into_iter().filter(|(_, yes)| *yes).map(|(r, _)| r).collect()
@@ -511,14 +511,22 @@ impl Analysis {
     /// {id: requirement} of the base side and of the new side of the changed spec files, taken together so a moved bullet keeps its pair.
     fn spec_sides(&self, o: &ChangeOpts, files: &[FileChange], kinds: &Kinds) -> [HashMap<String, Spec>; 2] {
         let mut sides: [HashMap<String, Spec>; 2] = Default::default();
+        let mut weak_ids: [HashSet<String>; 2] = Default::default();
         let mut add = |side: usize, file: &str, ls: &[String]| {
             let gone = crate::scan::removed_lines(ls);
             for (i, l) in ls.iter().enumerate().filter(|(i, _)| !gone[*i]) {
                 let Some(m) = crate::scan::LINE.head.captures(l).filter(|m| crate::scan::is_id(&m[1])) else { continue };
                 if let Ok(s) = self.p.spec_at(file, ls, i + 1, &m) {
-                    // ponytail: first definition wins, an OpenSpec change over its base as in `specs`; unchanged files are not read
-                    let delta = |p: &str| p.starts_with("openspec/changes/");
-                    if sides[side].get(&s.id).is_none_or(|was| delta(&s.file) && !delta(&was.file)) {
+                    // ponytail: first definition wins, an OpenSpec change over its base as in `specs`; unchanged files are not read.
+                    // (SCAN-51) A level-less line is a reference to a definition elsewhere, and an explicit one replaces it.
+                    let (delta, weak) = (|p: &str| p.starts_with("openspec/changes/"), self.p.defaulted(ls, i + 1, &m));
+                    let take = match sides[side].get(&s.id) {
+                        None => true,
+                        Some(_) if weak => false,
+                        Some(was) => weak_ids[side].contains(&s.id) || (delta(&s.file) && !delta(&was.file)),
+                    };
+                    if take {
+                        if weak { weak_ids[side].insert(s.id.clone()); } else { weak_ids[side].remove(&s.id); }
                         sides[side].insert(s.id.clone(), s);
                     }
                 }
