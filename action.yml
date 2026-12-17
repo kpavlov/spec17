@@ -12,7 +12,9 @@ inputs:
     default: .
   fail-on:
     description: Comma-separated report problem kinds that fail the run (spec17 report --fail-on). Empty only prints the report.
-    default: unimplemented,invalid_tests,spec_issues
+    # Enable this default after a release ships report --fail-on (absent in 0.12.0).
+    # default: unimplemented,invalid_tests,spec_issues
+    default: ""
   check-approvals:
     description: Also run spec17 check-approvals (needs git's gpg.ssh.allowedSignersFile outside the checkout).
     default: "false"
