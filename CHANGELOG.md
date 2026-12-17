@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.12.0
+
+### Added
+
+- Support multipart requirement IDs such as `REQ-AUTH-01` and `REQ_AUTH_02` throughout scanning, traceability and dashboard links.
+- Optional `default_level` in `spec17.json` for requirement lines without an explicit level. Level-less repeats of defined IDs remain references.
+- Docker Sandbox configurations for Claude Code, Codex and OpenCode, with spec17 running over stdio inside the sandbox.
+- CI smoke tests for the release CLI, stdio MCP, HTTP MCP and dashboard. Run `make all` for a clean build and all checks.
+
+### Fixed
+
+- Exclude ID look-alikes such as `ISO-8601` and `AES-GCM-256` consistently across the scanner and dashboard.
+
 ## 0.11.0
 
 ### Added
