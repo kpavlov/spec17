@@ -1,7 +1,7 @@
 <script lang="ts">
   import { MediaQuery } from "svelte/reactivity";
   import Icon from "$lib/ui/Icon.svelte";
-  import { nav, u, reqView } from "$lib/nav.svelte";
+  import { nav, u, reqView, DOCS } from "$lib/nav.svelte";
   import { data } from "$lib/data.svelte";
   import { stored } from "$lib/store";
   import type { Route } from "$lib/router";
@@ -41,6 +41,7 @@
   {/each}
   <span class="grow"></span>
   <div class="group">
+    <a class="tab" href={DOCS} target="_blank" rel="noopener noreferrer" title="spec17.dev (opens in a new tab)" aria-label="spec17.dev (opens in a new tab)"><span class="ico"><Icon name="book" /></span><span class="lbl">spec17.dev</span></a>
     <button class="collapse" onclick={toggleNav} aria-label={rail ? "Expand the sidebar" : "Collapse the sidebar"} title={rail ? "Expand the sidebar" : "Collapse the sidebar"}><span class="ico"><Icon name={rail ? "expand" : "collapse"} /></span><span class="lbl">Collapse</span></button>
   </div>
 </nav>
