@@ -644,7 +644,7 @@ impl Analysis {
             return None;
         }
         let cites: Vec<String> = spec.as_ref().map(|s| {
-            let set: BTreeSet<String> = self.p.rx.mention.captures_iter(&s.text).map(|m| m[1].to_string()).filter(|x| *x != want).collect();
+            let set: BTreeSet<String> = self.p.rx.mention.captures_iter(&s.text).map(|m| m[1].to_string()).filter(|x| *x != want && crate::scan::is_id(x)).collect();
             set.into_iter().collect()
         }).unwrap_or_default();
         let tests = self.t.get(&want).cloned().unwrap_or_default();

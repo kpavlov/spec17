@@ -859,6 +859,25 @@ fn lenient_spec_formats() {
     assert!(a.issues.iter().any(|x| x.id == "LEN-06" && x.uncounted));
 }
 
+#[doc = "[SCAN-24]"]
+#[test]
+fn multipart_lookalikes_are_neither_requirements_nor_evidence() {
+    let d = scratch("multipart-lookalikes");
+    let tokens = "CHECK-ISO-8601, X509-RSA-2048, AES-GCM-256";
+    write(&d, "REQUIREMENTS.md", &format!("- **AES-01** MUST support {tokens}.\n- **CHECK-ISO-8601** MUST parse dates.\n- **X509-RSA-2048** key\n- **AES-GCM-256** cipher\n- **REQ-HTTP-2** valid ID\n"));
+    write(&d, "tests/KeyTests.swift", &format!("@Test(\"[{tokens}, REQ-HTTP-2] keys\") func keys() {{\n    #expect(true)\n}}\n"));
+    write(&d, "src/Key.swift", &format!("// ({tokens}, REQ-HTTP-2)\nstruct Key {{}}\n"));
+    write(&d, "spec17.json", r#"{"tests":["tests"],"src":["src"],"default_level":"MAY"}"#);
+    let a = Analysis::load(Some(&d)).unwrap();
+    assert_eq!(a.s.keys().collect::<Vec<_>>(), ["AES-01", "REQ-HTTP-2"]);
+    assert!(a.issues.is_empty(), "{:?}", a.issues);
+    assert!(a.trace("AES-01").unwrap().cites.is_empty());
+    assert!(a.t.contains_key("REQ-HTTP-2") && a.c.contains_key("REQ-HTTP-2"));
+    for token in tokens.split(", ") {
+        assert!(a.trace(token).is_none(), "{token}");
+    }
+}
+
 #[doc = "[SCAN-51]"]
 #[test]
 fn a_level_less_line_counts_only_with_a_default_level_and_some_text() {

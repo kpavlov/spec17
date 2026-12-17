@@ -16,6 +16,7 @@ pub static WORD: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| Regex:
 #[derive(serde::Deserialize)]
 pub struct Format {
     pub id: Vec<String>,
+    #[serde(default = "not_id_patterns")]
     pub not_id: Vec<String>,
     pub level: String,
     pub block_level: String,
@@ -26,6 +27,10 @@ pub struct Format {
     pub block: Vec<String>,
     pub removed: String,
     pub unnamed: String,
+}
+
+fn not_id_patterns() -> Vec<String> {
+    serde_json::from_str(include_str!("../resources/not_ids.json")).expect("resources/not_ids.json")
 }
 
 impl Format {
@@ -78,7 +83,7 @@ pub static LINE: std::sync::LazyLock<Line> = std::sync::LazyLock::new(|| {
         wrap_end: r(r"^\s*([-*+] |\d+[.)] |#|\|)".into()),
         removed: r(f.removed.clone()),
         unnamed: r(f.unnamed.clone()),
-        not_id: r(format!("^(?:{})$", f.not_id.join("|"))),
+        not_id: Regex::new(&format!("^(?:{})$", f.not_id.join("|"))).expect("resources/not_ids.json"),
     }
 });
 
@@ -862,7 +867,7 @@ impl Project {
     pub fn check_refs(&self, s: &IndexMap<String, Spec>, issues: &mut Vec<Issue>) {
         let known = self.known_prefixes(s);
         for (i, spec) in s {
-            let mut refs: Vec<String> = self.rx.mention.captures_iter(&spec.text).map(|m| m[1].to_string()).filter(|r| !s.contains_key(r)).collect();
+            let mut refs: Vec<String> = self.rx.mention.captures_iter(&spec.text).map(|m| m[1].to_string()).filter(|r| is_id(r) && !s.contains_key(r)).collect();
             refs.sort();
             refs.dedup();
             for r in refs {
