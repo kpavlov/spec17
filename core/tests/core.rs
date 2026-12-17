@@ -896,10 +896,10 @@ fn a_level_less_line_counts_only_with_a_default_level_and_some_text() {
     assert_eq!(a.s["REQ-AUTH-05"].text, "MUSTARD is a condiment"); // a level is a whole word
     assert!(a.issues.iter().all(|x| x.id != "REQ-AUTH-06"), "{:?}", a.issues); // the replaced line's diagnostics go with it
     assert_eq!(a.issues.iter().filter(|x| x.uncounted).map(|x| x.id.as_str()).collect::<Vec<_>>(), ["REQ-AUTH-04"]);
-    write(&d, "spec17.json", r#"{"default_level": "may"}"#);
+    write(&d, "spec17.json", r#"{"default_level": " may "}"#);
     assert_eq!(levels(&Analysis::load(Some(&d)).unwrap())[0].1, "MAY");
-    write(&d, "spec17.json", r#"{"default_level": "VERY"}"#);
-    assert!(Analysis::load(Some(&d)).is_err_and(|e| e.contains("default_level")));
+    write(&d, "spec17.json", r#"{"default_level": "very "}"#);
+    assert!(Analysis::load(Some(&d)).is_err_and(|e| e.contains("default_level") && e.contains(r#""very ""#)), "the value as written");
 }
 
 #[doc = "[SCAN-51]"]
