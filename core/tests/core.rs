@@ -859,6 +859,28 @@ fn lenient_spec_formats() {
     assert!(a.issues.iter().any(|x| x.id == "LEN-06" && x.uncounted));
 }
 
+#[doc = "[SCAN-51]"]
+#[test]
+fn a_level_less_line_counts_only_with_a_default_level_and_some_text() {
+    let reqs = "# Requirements\n\n- **REQ-AUTH-01** A visitor can register with an email.\n- **REQ-AUTH-02**: Emails are unique.\n- **REQ-AUTH-02** Mentioned again, without a level.\n- **REQ-AUTH-03** - Is mentioned first.\n- **REQ-AUTH-03** SHOULD — then defined.\n- **REQ-AUTH-04**\n- **FIX-12** fixed a crash\n";
+    let d = scratch("default-level");
+    write(&d, "docs/requirements.md", reqs);
+    let levels = |a: &Analysis| a.s.values().map(|s| (s.id.clone(), s.level.clone())).collect::<Vec<_>>();
+    let a = Analysis::load(Some(&d)).unwrap();
+    assert_eq!(levels(&a), [("REQ-AUTH-03".into(), "SHOULD".into())]); // without the setting only a line with a level counts
+    assert!(a.issues.iter().any(|x| x.id == "REQ-AUTH-01" && x.uncounted));
+    write(&d, "spec17.json", r#"{"default_level": "must"}"#);
+    let a = Analysis::load(Some(&d)).unwrap();
+    // a level-less repeat of a defined ID is a reference, an explicit definition replaces a level-less one, an ID with no text is no requirement
+    let must = |i: &str| (i.to_string(), "MUST".to_string());
+    assert_eq!(levels(&a), [must("REQ-AUTH-01"), must("REQ-AUTH-02"), ("REQ-AUTH-03".into(), "SHOULD".into()), must("FIX-12")]);
+    assert_eq!(a.issues.iter().filter(|x| x.uncounted).map(|x| x.id.as_str()).collect::<Vec<_>>(), ["REQ-AUTH-04"]);
+    write(&d, "spec17.json", r#"{"default_level": "may"}"#);
+    assert_eq!(levels(&Analysis::load(Some(&d)).unwrap())[0].1, "MAY");
+    write(&d, "spec17.json", r#"{"default_level": "VERY"}"#);
+    assert!(Analysis::load(Some(&d)).is_err_and(|e| e.contains("default_level")));
+}
+
 /// A small repo of `core/test-data` (see its README).
 fn data(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("test-data").join(name)
@@ -872,6 +894,7 @@ fn every_requirement_style_of_the_test_data_parses() {
     assert_eq!(got, [
         ("STY-01", "MUST"), ("STY-02", "SHALL"), ("STY-03", "SHOULD"), ("STY-04", "MAY"), ("STY-05", "MUST"), ("HTTP-01", "MUST"),
         ("HDG-1", "SHALL"), ("HDG-2", "SHALL"), ("RUL-1", "MUST"),
+        ("REQ-AUTH-01", "MUST"), ("REQ_AUTH_02", "SHOULD"), ("PAY-CARD-VISA-3", "MAY"),
         ("PAR-1.1", "SHALL"), ("PAR-1.2", "SHALL"), ("PAR-1.10", "SHALL"),
         ("FR-001", "MUST"), ("FR-002", "MUST"), ("NFR-001", "SHOULD"),
         ("REQ_001", "MUST"), ("REQ_002", "SHOULD"), ("REQ_003.1", "MUST"), ("REQ_003.2", "MAY"),
@@ -885,7 +908,7 @@ fn every_requirement_style_of_the_test_data_parses() {
     assert!(a.s["UNI-02"].done);
     // new ID forms trace end to end: test tags and source citations, a pasted non-breaking hyphen too
     let state = |i: &str| a.state[i].as_str();
-    assert_eq!([state("REQ_001"), state("PAR-1.2"), state("FR-001"), state("HDG-1"), state("UNI-03"), state("REQ_002"), state("REQ_003.1"), state("REQ_003.2")], ["tested", "tested", "tested", "src-only", "src-only", "none", "tested", "none"]);
+    assert_eq!([state("REQ_001"), state("PAR-1.2"), state("FR-001"), state("HDG-1"), state("UNI-03"), state("REQ_002"), state("REQ_003.1"), state("REQ_003.2"), state("REQ-AUTH-01"), state("REQ_AUTH_02"), state("PAY-CARD-VISA-3")], ["tested", "tested", "tested", "src-only", "src-only", "none", "tested", "none", "tested", "none", "src-only"]);
     assert!(!a.t.contains_key("UTF-8"));
     let r = a.report();
     assert!(r.invalid_tests.values().all(Vec::is_empty), "{:?}", r.invalid_tests);
