@@ -2,7 +2,7 @@ name: spec17
 description: Check requirement coverage, spec issues and approvals. Run tests separately to verify behavior.
 inputs:
   version:
-    description: Release version without the v (for example 0.12.0), or `latest`. Not needed with `binary`.
+    description: Release version without the v (for example 0.13.0), or `latest`. Not needed with `binary`.
     default: ""
   binary:
     description: Path to a spec17 binary you built; skips the download.
@@ -11,10 +11,9 @@ inputs:
     description: Repository folder to check.
     default: .
   fail-on:
-    description: Comma-separated report problem kinds that fail the run (spec17 report --fail-on). Empty only prints the report.
-    # (ACTION-04) Enable this default after a release ships report --fail-on (absent in 0.12.0).
-    # default: unimplemented,invalid_tests,spec_issues
-    default: ""
+    description: Comma-separated report problem kinds that fail the run (spec17 report --fail-on). Empty only prints the report. Needs spec17 0.13.0 or later unless empty.
+    # (ACTION-04) Gate on missing links and broken specs or tags by default.
+    default: unimplemented,invalid_tests,spec_issues
   check-approvals:
     description: Also run spec17 check-approvals (needs git's gpg.ssh.allowedSignersFile outside the checkout).
     default: "false"

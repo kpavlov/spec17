@@ -33,11 +33,13 @@ The action verifies the release archive checksum, runs `doctor` and generates th
 
 ## Choose when to fail CI
 
-By default, the action reports findings. To fail the job when a selected count is nonzero, add this line under `with` alongside `version`.
+By default, the job fails when the `unimplemented`, `invalid_tests` or `spec_issues` count is nonzero. To choose other counts, set `fail-on` under `with` alongside `version`. To only report findings, set it to an empty string.
 
 ```yaml
-fail-on: unimplemented,invalid_tests,spec_issues
+fail-on: ""
 ```
+
+A nonempty `fail-on` needs spec17 0.13.0 or later.
 
 | Problem | When it counts |
 | --- | --- |

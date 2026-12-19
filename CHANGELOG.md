@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- The GitHub Action now fails by default on `unimplemented`, `invalid_tests` and `spec_issues`. Set `fail-on: ""` to only report.
+
 ## 0.13.0
 
 ### Added
