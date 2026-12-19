@@ -337,6 +337,110 @@ fn comment_tags_use_their_own_test_for_disabled_and_assertion_checks() {
     assert!(cases[2].ids.is_empty());
 }
 
+#[doc = "[API-09]"]
+#[test]
+fn fields_left_out_when_empty_are_not_required_by_the_schema() {
+    for (name, schema) in [("Approval", schemars::schema_for!(spec17_core::approvals::Approval)), ("Review", schemars::schema_for!(spec17_core::approvals::Review))] {
+        let required = schema.get("required").and_then(|r| r.as_array()).expect("required fields");
+        assert_eq!(required.iter().any(|r| r == "signature"), name == "Review", "{name}.signature");
+        for f in ["signoff", "signer"] {
+            assert!(!required.iter().any(|r| r == f), "{name}.{f} is required: {required:?}");
+        }
+    }
+}
+
+#[doc = "[SCAN-35]"]
+#[test]
+fn a_test_marker_inside_a_multiline_fixture_string_does_not_cut_the_test() {
+    let d = scratch("python-fixture-string");
+    write(&d, "spec17.json", r#"{"tests":["tests"],"ext":["py"]}"#);
+    write(&d, "SPEC.md", "- DEM-01 MUST — a.\n");
+    write(&d, "tests/test_example.py", "def test_outer(inner):\n    # [DEM\x2D01]\n    inner.makepyfile(\n        \"\"\"\n        def test_one(x):\n            pass\n        \"\"\"\n    )\n    assert inner.ok\n");
+    let a = Analysis::load(Some(&d)).unwrap();
+    let report = a.report();
+    assert!(report.invalid_tests.get("no-assert").is_none_or(|v| v.is_empty()));
+    assert_eq!(a.tests_view().modules[0].files[0].tests.len(), 1);
+}
+
+#[doc = "[SCAN-35]"]
+#[test]
+fn triple_quotes_in_comments_and_literals_do_not_hide_tests() {
+    let d = scratch("quoted-markers");
+    write(&d, "spec17.json", r#"{"tests":["tests"],"ext":["py","ts"]}"#);
+    write(&d, "SPEC.md", "- DEM-01 MUST — a.\n- DEM-02 MUST — b.\n- DEM-03 MUST — c.\n");
+    write(&d, "tests/test_example.py", concat!(r#"# Example delimiter: """
+def test_first():
+    # "#, "[DEM\x2D01]", r#"
+    assert True  # """
+    text = '"""'
+
+def test_second():
+    # "#, "[DEM\x2D02]", r#"
+    text = '''
+"""
+def test_fake():
+    pass
+'''
+    assert text
+"#));
+    write(&d, "tests/a.test.ts", "const quotes = '\"\"\"';\ntest('real', () => {\n  // [DEM\x2D03]\n  expect(true).toBe(true);\n});\n");
+    let a = Analysis::load(Some(&d)).unwrap();
+    let report = a.report();
+    assert_eq!(report.comment_tagged.len(), 3, "{:?}", report.invalid_tests);
+    assert!(report.invalid_tests.values().all(Vec::is_empty));
+}
+
+#[doc = "[SCAN-35]"]
+#[test]
+fn escaped_newlines_in_ordinary_strings_do_not_hide_tests() {
+    let d = scratch("continued-string");
+    write(&d, "spec17.json", r#"{"tests":["tests"],"ext":["py"]}"#);
+    write(&d, "SPEC.md", "- DEM-01 MUST — a.\n- DEM-02 MUST — b.\n");
+    write(&d, "tests/test_example.py", concat!(r#"value = 'prefix\
+"""'
+def test_first():
+    # "#, "[DEM\x2D01]", r#"
+    assert True
+
+value = "prefix\
+'''"
+def test_second():
+    # "#, "[DEM\x2D02]", r#"
+    assert True
+"#));
+    let a = Analysis::load(Some(&d)).unwrap();
+    let report = a.report();
+    assert_eq!(report.comment_tagged.len(), 2, "{:?}", report.invalid_tests);
+    assert!(report.invalid_tests.values().all(Vec::is_empty));
+}
+
+#[doc = "[SCAN-35]"]
+#[test]
+fn regex_parentheses_do_not_extend_call_test_into_helper() {
+    let d = scratch("call-regex");
+    write(&d, "spec17.json", r#"{"tests":["test"],"ext":["js"]}"#);
+    write(&d, "SPEC.md", "- DEM-01 MUST — a.\n");
+    write(&d, "test/a.test.js", "test('example', { timeout: 1 }, () => {\n  // [DEM\x2D01]\n  const pattern = /\\(/;\n});\nfunction helper() {\n  expect(true).toBe(true);\n}\n");
+    let a = Analysis::load(Some(&d)).unwrap();
+    let report = a.report();
+    assert_eq!(report.invalid_tests["no-assert"].iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["DEM-01"]);
+    assert_eq!(report.comment_tagged.len(), 1);
+}
+
+#[doc = "[SCAN-35]"]
+#[test]
+fn an_options_object_before_the_callback_is_not_the_test_body() {
+    let d = scratch("ts-options-object");
+    write(&d, "spec17.json", r#"{"tests":["test"],"ext":["ts"]}"#);
+    write(&d, "SPEC.md", "- DEM-01 MUST — a.\n");
+    write(&d, "test/a.test.ts", "test(\"packs\", { timeout: 1 }, () => {\n  // [DEM\x2D01]\n  run({\n    cwd: \".\",\n  });\n  expect(1).toBe(1);\n});\n");
+    let a = Analysis::load(Some(&d)).unwrap();
+    let report = a.report();
+    assert!(report.invalid_tests.get("comment-only").is_none_or(|v| v.is_empty()));
+    assert!(report.invalid_tests.get("no-assert").is_none_or(|v| v.is_empty()));
+    assert_eq!(report.comment_tagged.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["DEM-01"]);
+}
+
 #[doc = "[SCAN-35]"]
 #[test]
 fn comment_tag_inside_a_test_belongs_to_that_test() {

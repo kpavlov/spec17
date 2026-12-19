@@ -309,13 +309,13 @@ pub struct Approval {
     pub by: String,
     pub via: String,
     /// How the decision was signed off, as the record carries it: a claim, not proof.
-    #[serde(skip_serializing_if = "serde_json::Value::is_null")]
+    #[serde(default, skip_serializing_if = "serde_json::Value::is_null")]
     pub signoff: serde_json::Value,
     /// verified | unverified | unsigned | invalid: of the deciding record; none when no record names the requirement.
-    #[serde(skip_serializing_if = "String::is_empty")]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub signature: String,
     /// Who signed, as the record claims; `verified` says the key behind it is trusted.
-    #[serde(skip_serializing_if = "String::is_empty")]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub signer: String,
 }
 
@@ -361,9 +361,9 @@ pub struct Review {
     pub note: String,
     /// One of `SIGNATURES`.
     pub signature: String,
-    #[serde(skip_serializing_if = "String::is_empty")]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub signer: String,
-    #[serde(skip_serializing_if = "serde_json::Value::is_null")]
+    #[serde(default, skip_serializing_if = "serde_json::Value::is_null")]
     pub signoff: serde_json::Value,
     /// It pinned the wording the requirement has now.
     pub current: bool,

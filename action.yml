@@ -90,10 +90,12 @@ runs:
         fi
         base=""
         prefix=""
+        run=""
         origin=$(git -C "$ROOT" remote get-url origin 2>/dev/null || true)
         server=${GITHUB_SERVER_URL:-https://github.com}
         repo=${GITHUB_REPOSITORY:-}
         if [[ "$server" =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?$ && "$repo" =~ ^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$ ]]; then
+          [[ ! "${GITHUB_RUN_ID:-}" =~ ^[0-9]+$ ]] || run="$server/$repo/actions/runs/$GITHUB_RUN_ID"
           case "${origin%.git}" in
             "$server/$repo"|"git@${server#https://}:$repo")
               if commit=$(git -C "$ROOT" rev-parse --verify HEAD^{commit} 2>/dev/null) && [[ "$commit" =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ ]] && prefix=$(git -C "$ROOT" rev-parse --show-prefix 2>/dev/null); then
@@ -126,9 +128,11 @@ runs:
         # (ACTION-03) (ACTION-08) A report that emits no JSON (for example a malformed spec17.json) still gets a summary and comment.
         if ! printf '%s' "$report" | jq -e 'type == "object"' >/dev/null 2>&1; then
           status=1
-          markdown=$'## spec17 report\n\n❌ **spec17 report failed and produced no JSON.** See the job log for the error.\n\n[spec17 website](https://spec17.dev/)'
+          log="job log"
+          if [[ -n "$run" ]]; then log="[job log]($run)"; fi
+          printf -v markdown '## spec17 report\n\n❌ **spec17 report failed and produced no JSON.** See the %s for the error.\n\n[spec17 website](https://spec17.dev/)' "$log"
           ok=true
-        elif markdown=$(printf '%s\n' "$report" "$listing" "$changes" | jq -ers --arg base "$base" --arg prefix "$prefix" \
+        elif markdown=$(printf '%s\n' "$report" "$listing" "$changes" | jq -ers --arg base "$base" --arg prefix "$prefix" --arg run "$run" \
           --arg compare "$compare" --arg sections "$sections" -f "$GITHUB_ACTION_PATH/scripts/action-summary.jq"); then
           ok=true
         else
