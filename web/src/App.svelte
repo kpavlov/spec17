@@ -142,10 +142,22 @@
   });
 
   let srcReq = 0;
+  // derived: a new route with the same path (a line click) must not ask for the file again
+  const srcPath = $derived(route.tab === "code" || route.tab === "tests" ? route.path : undefined);
+  // a failed request is asked again on a line click; a loaded file is not
+  let srcFailed = "";
+  let srcRetry = $state(0);
   $effect(() => {
-    const path = route.tab === "code" || route.tab === "tests" ? route.path : undefined, n = ++srcReq, started = loadCount();
+    const path = srcPath, n = ++srcReq, started = loadCount();
+    srcFailed = "";
     void data.gen;
-    if (path) call("source", { path }).then((r) => { if (n === srcReq) data.code = r.data; }).catch((e) => { if (n !== srcReq) return; data.code = null; if (started === loadCount()) data.error = e.message; });
+    void srcRetry;
+    // an unchanged file is not assigned, so a reload does not highlight it again
+    if (path) call("source", { path }).then((r) => { if (n !== srcReq) return; if (data.code?.path !== r.data.path || data.code?.text !== r.data.text) data.code = r.data; }).catch((e) => { if (n !== srcReq) return; srcFailed = path; data.code = null; if (started === loadCount()) data.error = e.message; });
+  });
+  $effect(() => {
+    void route.line;
+    if (srcFailed && srcFailed === srcPath) untrack(() => srcRetry++);
   });
 
   // fetched once per load generation, when its tab is open
@@ -177,11 +189,11 @@
   // scroll to what the URL points at once it is rendered (the lists scroll their own selection: DataTable); (WEB-89) once per target, so a refresh of the content leaves the reader where they are
   let scrolled = "";
   $effect(() => {
-    void [data.specMd, data.code, route.id, route.line];
+    void [data.specMd, data.code, data.report, route.id, route.line];
     queueMicrotask(() => {
       const { tab, id, line } = nav.route;
       const target = tab === "code" ? (line ? `L${line}:${data.code?.path}` : "") : nav.inDocs && id ? `${id}:${data.specLoaded}` : "";
-      const el = tab === "code" ? document.getElementById(`L${line}`) : target ? document.querySelector(`article a[data-id="${id}"]`) : null;
+      const el = tab === "code" ? document.getElementById(`L${line}`) : target ? document.querySelector(`article a[data-id="${CSS.escape(id!)}"]`) : null;
       if (!target) scrolled = "";
       if (!el || target === scrolled) return;
       scrolled = target;

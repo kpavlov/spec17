@@ -13,7 +13,7 @@ const TAG_OR_ID = new RegExp(String.raw`(<a\b[^>]*>.*?<\/a>|<[^>]+>)|(${ID})`, "
 export function inline(s: string): string {
   const codes: string[] = [];
   // placeholder: not NUL, which the HTML parser rewrites in the inlined bundle
-  let t = esc(s).replace(/(`+)\s?(.+?)\s?\1(?!`)/g, (_, __, c) => `\uE000${codes.push(c) - 1}\uE000`); // code spans: no further formatting
+  let t = esc(s).replace(/\uE000/g, "&#xE000;").replace(/(`+)\s?(.+?)\s?\1(?!`)/g, (_, __, c) => `\uE000${codes.push(c) - 1}\uE000`); // code spans: no further formatting
   t = t
     .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
     .replace(/~~(.+?)~~/g, "<s>$1</s>")
