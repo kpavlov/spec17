@@ -98,23 +98,23 @@ python3 bench/bench.py --help
 
 The first revision is the baseline. Compare the median times and check the output hashes to confirm that the results still match. The benchmark uses release builds, Python's standard library, and bullet specs. It times each command without a CodeGraph index and, if `codegraph` is on your PATH, again on an indexed copy of the repository. Indexing time is not measured.
 
-Example for spec17 0.10.0, from `make bench REVS=HEAD SCALE=4 RUNS=10` on one M4 Mac. The project had 8,000 requirements, 1,600 source files, 400 test files, and 400 docs. Times are in milliseconds.
+Example for spec17 0.13.0, from `make bench REVS=HEAD SCALE=4 RUNS=10` on one M4 Max Mac. The project had 8,000 requirements, 1,600 source files, 400 test files, and 400 docs. Times are in milliseconds.
 
 Without a CodeGraph index:
 
 | command | median | min | stdev |
 |---|--:|--:|--:|
-| `report` | 135.0 | 133.7 | 1.0 |
-| `status --all` | 156.2 | 154.8 | 2.0 |
-| `trace GEN-0001` | 133.7 | 132.6 | 0.9 |
+| `report` | 118.6 | 117.5 | 1.3 |
+| `status --all` | 151.0 | 150.1 | 0.9 |
+| `trace GEN-0001` | 116.6 | 115.0 | 1.6 |
 
 With a CodeGraph index (CodeGraph 1.6.2; 38,000 nodes and 36,000 edges):
 
 | command | median | min | stdev |
 |---|--:|--:|--:|
-| `report` | 220.6 | 217.3 | 1.3 |
-| `status --all` | 176.6 | 175.5 | 0.7 |
-| `trace GEN-0001` | 153.7 | 152.5 | 0.8 |
+| `report` | 203.3 | 201.4 | 4.7 |
+| `status --all` | 170.8 | 167.6 | 1.9 |
+| `trace GEN-0001` | 134.9 | 133.4 | 0.7 |
 
 The generated code has a simple call graph (only tests call functions, all the same one), so a real repository may behave differently.
 
