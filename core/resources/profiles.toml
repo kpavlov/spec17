@@ -14,11 +14,11 @@
 #   test     repo-relative path of a test file, also when it sits next to the code (a_test.go, a.test.ts)
 #   inline   tests live in the source files too (Rust `mod tests`); default false
 #   case     a line that opens a test case (an attribute, annotation, call or declaration)
-#   call     `case` matches a call such as it("name", ...), so the name is its quoted string; default false
+#   call     `case` matches a call such as it("name", ...), so the name is its quoted string and an options object before the callback does not end the call; default false
 #   lifetimes  a `'` may open a lifetime (Rust `'a`), so only `'x'` and `'\n'` are char literals; default false: `'...'` is a string
 #   annotation  a line that attaches to the declaration below it (`@Test`, `#[test]`, `[Fact]`, `<Test>`), as a comment above does; default none
 #   block_*  how a test body ends when the language has no braces (none set: braces):
-#              block_indent  at the first line no deeper than the declaration (Python); default false
+#              block_indent  at the first line no deeper than the declaration, skipping triple-quoted strings (Python); default false
 #              block_open / block_close  nesting: each match on a line, strings and comments left out, adds or removes a level;
 #                        the body ends when the level is back to 0
 #              block_end  the first line matching it ends the body
