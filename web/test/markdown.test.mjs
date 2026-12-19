@@ -30,3 +30,7 @@ test("multi-part IDs link whole", () => {
   for (const id of ["REQ-AUTH-01", "REQ_AUTH_02", "PAY-CARD-VISA-3"]) assert.match(html, new RegExp(`data-id="${id}">${id}</a>`));
   assert.doesNotMatch(html, /data-id="AUTH-01"/);
 });
+
+test("a placeholder character in the source is kept and cannot stand in for a code span", () => {
+  assert.equal(inline("`a\uE000` \uE0000\uE000 \uE0009\uE000"), "<code>a&#xE000;</code> &#xE000;0&#xE000; &#xE000;9&#xE000;");
+});
