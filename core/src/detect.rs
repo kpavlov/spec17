@@ -1,6 +1,7 @@
 //! Layout detection: where the specs, sources and tests of a repo are, when `spec17.json` does not say.
 //! Specs come from the folder conventions of spec-driven tools; sources and tests from the file list of the CodeGraph
 //! index (else a directory walk) classified by ecosystem. Symlinks are followed only into the repo root or `ALLOWED_PATHS`.
+use crate::config::SddStyle;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -253,11 +254,12 @@ impl Ignore {
     }
 }
 
+pub(crate) fn skipped_dir(name: &str) -> bool {
+    name.starts_with('.') || SKIP.contains(&name)
+}
+
 fn wanted(e: &DirEntry, allow: &[PathBuf]) -> bool {
-    let skip = e.depth() > 0 && e.file_type().is_dir() && {
-        let n = e.file_name().to_string_lossy();
-        n.starts_with('.') || SKIP.contains(&n.as_ref())
-    };
+    let skip = e.depth() > 0 && e.file_type().is_dir() && skipped_dir(&e.file_name().to_string_lossy());
     !skip && (!e.path_is_symlink() || inside(e.path(), allow))
 }
 
@@ -323,6 +325,39 @@ pub fn spec_paths(root: &Path, allow: &[PathBuf], ignore: &Ignore) -> Vec<String
     v
 }
 
+// (SCAN-53)
+/// The requirement files of a preset, repo-relative and sorted. Reads no file.
+pub fn preset_files(root: &Path, allow: &[PathBuf], ignore: &Ignore, style: SddStyle) -> Vec<String> {
+    let usable = |d: &str| root.join(d).is_dir() && confined(root, d, allow) && !ignore.hides(d);
+    let mut v: Vec<String> = style.paths().iter().flat_map(|p| {
+        // the folders before the first `*`: hidden ones (`.kiro`) are walked because the walk starts there
+        let base = p.split("/*").next().unwrap_or(p);
+        if !usable(base) {
+            return vec![];
+        }
+        // each change's `specs/` alone: the archive is never listed
+        let bases = if base == "openspec/changes" { change_specs(root) } else { vec![base.to_string()] };
+        bases.iter().filter(|b| usable(b)).flat_map(|b| walk(&root.join(b), allow, ignore)).filter_map(|f| f.strip_prefix(root).ok().map(|f| slash(&f.to_string_lossy()))).filter(|f| style.matches(f) && !ignore.hides(f)).collect::<Vec<_>>()
+    }).collect();
+    v.sort();
+    v.dedup();
+    v
+}
+
+// (SETUP-18)
+/// Files under `.specify/` that only Spec Kit writes.
+const SPECKIT_MARKERS: [&str; 9] = [".specify/feature.json", ".specify/memory/constitution.md", ".specify/templates/spec-template.md", ".specify/templates/plan-template.md", ".specify/templates/tasks-template.md", ".specify/scripts/bash/common.sh", ".specify/scripts/bash/create-new-feature.sh", ".specify/scripts/powershell/common.ps1", ".specify/scripts/powershell/create-new-feature.ps1"];
+
+/// The SDD tools whose artifacts the repo holds, whatever `sdd_style` says, in `SddStyle::ALL` order. Reads no file.
+pub fn sdd_candidates(root: &Path, allow: &[PathBuf], ignore: &Ignore) -> Vec<SddStyle> {
+    let marker = |f: &str| root.join(f).is_file() && confined(root, f, allow) && !ignore.hides(f);
+    SddStyle::ALL.into_iter().filter(|&s| match s {
+        SddStyle::Openspec if marker("openspec/config.yaml") => true,
+        SddStyle::Speckit => SPECKIT_MARKERS.iter().any(|f| marker(f)),
+        _ => !preset_files(root, allow, ignore, s).is_empty(),
+    }).collect()
+}
+
 /// A path with `/` separators: only Windows uses `\\` as one, elsewhere it is part of a name.
 pub fn slash(p: &str) -> String {
     if cfg!(windows) { p.replace('\\', "/") } else { p.to_string() }
@@ -374,12 +409,17 @@ fn mds(root: &Path, d: &str, allow: &[PathBuf], ignore: &Ignore) -> Vec<PathBuf>
     walk(&root.join(d), allow, ignore).into_iter().filter(|p| is_md(p)).collect()
 }
 
+/// Each in-flight OpenSpec change's `specs/`, sorted, `archive/` left out; it may not exist.
+fn change_specs(root: &Path) -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir(root.join("openspec/changes")).into_iter().flatten().filter_map(Result::ok)
+        .filter_map(|e| e.file_name().into_string().ok()).filter(|n| n != "archive").map(|n| format!("openspec/changes/{n}/specs")).collect();
+    v.sort();
+    v
+}
+
 /// The dedicated spec folders of `root` (see `scan_dirs`) that hold markdown, with their markdown files. Reads no file.
 fn named_dirs(root: &Path, allow: &[PathBuf], ignore: &Ignore) -> Vec<(String, Vec<PathBuf>)> {
-    let mut changes: Vec<String> = std::fs::read_dir(root.join("openspec/changes")).into_iter().flatten().filter_map(Result::ok)
-        .filter_map(|e| e.file_name().into_string().ok()).filter(|n| n != "archive").map(|n| format!("openspec/changes/{n}/specs")).collect();
-    changes.sort();
-    let named = SPEC_DIRS.iter().filter(|d| !GENERIC.contains(d)).map(|d| d.to_string()).chain(changes).chain(["docs/superpowers/specs".to_string()]);
+    let named = SPEC_DIRS.iter().filter(|d| !GENERIC.contains(d)).map(|d| d.to_string()).chain(change_specs(root)).chain(["docs/superpowers/specs".to_string()]);
     named.filter(|d| root.join(d).is_dir() && confined(root, d, allow)).filter_map(|d| {
         let fs = mds(root, &d, allow, ignore);
         (!fs.is_empty()).then_some((d, fs))

@@ -1,6 +1,6 @@
 //! File scanning: spec IDs, test tags `[ABC-12]`, source comment mentions. Port of scripts/common.py (minus SQL).
 use crate::codegraph::{Graph, GraphError};
-use crate::config::Config;
+use crate::config::{Config, SddStyle};
 use crate::detect;
 use indexmap::IndexMap;
 use regex::Regex;
@@ -27,6 +27,18 @@ pub struct Format {
     pub block: Vec<String>,
     pub removed: String,
     pub unnamed: String,
+    #[serde(default)]
+    pub preset: HashMap<String, Openers>,
+}
+
+/// What a `[preset.…]` table of `spec_format.toml` replaces.
+#[derive(serde::Deserialize)]
+pub struct Openers {
+    pub line: Vec<String>,
+    pub block: Vec<String>,
+    pub unnamed: Option<String>,
+    #[serde(default)]
+    pub subsections: bool,
 }
 
 fn not_id_patterns() -> Vec<String> {
@@ -42,7 +54,8 @@ impl Format {
 
 /// Is `id` a requirement ID, not a well-known token such as `UTF-8`?
 pub fn is_id(id: &str) -> bool {
-    !LINE.not_id.is_match(id)
+    static NOT_ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!("^(?:{})$", FORMAT.not_id.join("|"))).expect("resources/not_ids.json"));
+    !NOT_ID.is_match(id)
 }
 
 /// To accept a new spec format, edit `resources/spec_format.toml`.
@@ -65,27 +78,90 @@ pub struct Line {
     wrap_end: Regex,
     removed: Regex,
     pub(crate) unnamed: Regex,
-    /// The whole of a well-known token (`UTF-8`).
-    not_id: Regex,
+    subsections: bool,
 }
 
-pub static LINE: std::sync::LazyLock<Line> = std::sync::LazyLock::new(|| {
-    let f = &*FORMAT;
-    let r = |s: String| Regex::new(&s).unwrap_or_else(|e| panic!("resources/spec_format.toml: {s}: {e}"));
-    let open = f.line.iter().chain(&f.block).cloned().collect::<Vec<_>>().join("|");
-    Line {
-        head: r(format!(r"^\s*(?:{open})(?:{}\s*)?[*_`]*({})(?-u:\b)[*_`]*[:.]?[*_`]*(.*)", f.done, f.id())),
-        level: r(f.level.clone()),
-        priority: Patterns(f.priority.iter().map(|s| r(s.clone())).collect()),
-        effort: Patterns(f.effort.iter().map(|s| r(s.clone())).collect()),
-        block_level: r(f.block_level.clone()),
-        opens_block: r(format!(r"^\s*(?:{})", f.block.join("|"))),
-        wrap_end: r(r"^\s*([-*+] |\d+[.)] |#|\|)".into()),
-        removed: r(f.removed.clone()),
-        unnamed: r(f.unnamed.clone()),
-        not_id: Regex::new(&format!("^(?:{})$", f.not_id.join("|"))).expect("resources/not_ids.json"),
+/// Matches nothing: a preset without an opener or an unnamed-heading rule.
+const NEVER: &str = r"[^\s\S]";
+
+pub static LINE: std::sync::LazyLock<Line> = std::sync::LazyLock::new(|| Line::new(None));
+
+/// The line rules of a project: the general ones, or those of its `sdd_style`. Each set is built once.
+pub fn line_rules(style: Option<SddStyle>) -> &'static Line {
+    static PRESETS: LazyLock<[Line; 3]> = LazyLock::new(|| SddStyle::ALL.map(|s| Line::new(Some(s))));
+    match style {
+        None => &LINE,
+        Some(s) => &PRESETS[s as usize],
     }
-});
+}
+
+impl Line {
+    fn new(style: Option<SddStyle>) -> Line {
+        let f = &*FORMAT;
+        let preset = style.map(|s| f.preset.get(s.name()).unwrap_or_else(|| panic!("resources/spec_format.toml: no [preset.{}]", s.name())));
+        let (line, block, unnamed) = preset.map_or((&f.line, &f.block, Some(&f.unnamed)), |p| (&p.line, &p.block, p.unnamed.as_ref()));
+        let r = |s: String| Regex::new(&s).unwrap_or_else(|e| panic!("resources/spec_format.toml: {s}: {e}"));
+        let open = line.iter().chain(block).cloned().collect::<Vec<_>>().join("|");
+        let blocks = if block.is_empty() { NEVER.to_string() } else { block.join("|") };
+        Line {
+            head: r(format!(r"^\s*(?:{open})(?:{}\s*)?[*_`]*({})(?-u:\b)[*_`]*[:.]?[*_`]*(.*)", f.done, f.id())),
+            level: r(f.level.clone()),
+            priority: Patterns(f.priority.iter().map(|s| r(s.clone())).collect()),
+            effort: Patterns(f.effort.iter().map(|s| r(s.clone())).collect()),
+            block_level: r(f.block_level.clone()),
+            opens_block: r(format!(r"^\s*(?:{blocks})")),
+            wrap_end: r(r"^\s*([-*+] |\d+[.)] |#|\|)".into()),
+            removed: r(f.removed.clone()),
+            unnamed: r(unnamed.map_or_else(|| NEVER.to_string(), Clone::clone)),
+            subsections: preset.is_some_and(|p| p.subsections),
+        }
+    }
+
+    /// End of the block the requirement line `n` (1-based) opens, as a 0-based exclusive index: a table row is one line, a
+    /// heading runs to the next heading or requirement line, a bullet or `**ID**` paragraph wraps until a blank line, bullet, heading or table row.
+    pub fn block_end(&self, ls: &[String], n: usize) -> usize {
+        let l = ls[n - 1].trim_start();
+        let mut j = n;
+        if l.starts_with('|') {
+            return j;
+        }
+        if l.starts_with('#') {
+            // to the next heading of at most `rank` `#`s, or the next requirement line
+            let next_requirement = |line: &str| if self.subsections { self.head.captures(line).is_some_and(|m| is_id(&m[1])) } else { self.head.is_match(line) };
+            let end = |rank: usize| {
+                let mut j = n;
+                while j < ls.len() && !next_requirement(&ls[j]) && !(1..=rank).contains(&ls[j].trim_start().chars().take_while(|c| *c == '#').count()) {
+                    j += 1;
+                }
+                while j > n && ls[j - 1].trim().is_empty() {
+                    j -= 1;
+                }
+                j
+            };
+            let j = end(usize::MAX);
+            if self.subsections && self.head.captures(l).is_some_and(|m| self.level_of(l, &m[2], &ls[n..j], "").is_none()) {
+                return end(l.chars().take_while(|c| *c == '#').count());
+            }
+            return j;
+        }
+        while j < ls.len() && !ls[j].trim().is_empty() && !self.wrap_end.is_match(&ls[j]) {
+            j += 1;
+        }
+        j
+    }
+
+    /// The level of the requirement on `line`, whose ID is followed by `rest`: on the line itself for a bullet or table row, anywhere
+    /// in `more` (the block's other lines) for a heading or paragraph. `None`: no level, no requirement, unless `default` (the
+    /// `default_level` of `spec17.json`, empty when unset) names one and some text follows the ID (`- **ABC-12** text`, `- ABC-12: text`, `- ABC-12 - text`).
+    pub fn level_of(&self, line: &str, rest: &str, more: &[String], default: &str) -> Option<String> {
+        let found = if self.opens_block.is_match(line) {
+            self.block_level.find(&format!("{rest} {}", more.join(" "))).map(|x| x.as_str().to_uppercase())
+        } else {
+            self.level.find(rest).map(|x| x.as_str().to_string())
+        };
+        found.or_else(|| (!default.is_empty() && (!lead(rest, "").is_empty() || more.iter().any(|l| !l.trim().is_empty()))).then(|| default.to_string()))
+    }
+}
 
 // (SCAN-25)
 /// A file's text, lossy UTF-8, cleaned as `clean` does.
@@ -109,41 +185,6 @@ pub fn removed_lines(ls: &[String]) -> Vec<bool> {
     }).collect()
 }
 
-/// End of the block the requirement line `n` (1-based) opens, as a 0-based exclusive index: a table row is one line, a
-/// heading runs to the next heading or requirement line, a bullet or `**ID**` paragraph wraps until a blank line, bullet, heading or table row.
-pub fn block_end(ls: &[String], n: usize) -> usize {
-    let l = ls[n - 1].trim_start();
-    let mut j = n;
-    if l.starts_with('|') {
-        return j;
-    }
-    if l.starts_with('#') {
-        while j < ls.len() && !ls[j].trim_start().starts_with('#') && !LINE.head.is_match(&ls[j]) {
-            j += 1;
-        }
-        while j > n && ls[j - 1].trim().is_empty() {
-            j -= 1;
-        }
-        return j;
-    }
-    while j < ls.len() && !ls[j].trim().is_empty() && !LINE.wrap_end.is_match(&ls[j]) {
-        j += 1;
-    }
-    j
-}
-
-/// The level of the requirement on `line`, whose ID is followed by `rest`: on the line itself for a bullet or table row, anywhere
-/// in `more` (the block's other lines) for a heading or paragraph. `None`: no level, no requirement, unless `default` (the
-/// `default_level` of `spec17.json`, empty when unset) names one and some text follows the ID (`- **ABC-12** text`, `- ABC-12: text`, `- ABC-12 - text`).
-pub fn level_of(line: &str, rest: &str, more: &[String], default: &str) -> Option<String> {
-    let found = if LINE.opens_block.is_match(line) {
-        LINE.block_level.find(&format!("{rest} {}", more.join(" "))).map(|x| x.as_str().to_uppercase())
-    } else {
-        LINE.level.find(rest).map(|x| x.as_str().to_string())
-    };
-    found.or_else(|| (!default.is_empty() && (!lead(rest, "").is_empty() || more.iter().any(|l| !l.trim().is_empty()))).then(|| default.to_string()))
-}
-
 /// Does `text` hold a requirement line (an ID with a level)?
 // ponytail: discovery passes no `default`, so it stays level-strict: a repo of level-less lines uses a requirements file name or `specs`.
 pub fn holds_requirement(text: &str, default: &str) -> bool {
@@ -151,7 +192,7 @@ pub fn holds_requirement(text: &str, default: &str) -> bool {
         return false;
     }
     let ls: Vec<String> = text.lines().map(str::to_owned).collect();
-    ls.iter().enumerate().any(|(i, l)| LINE.head.captures(l).is_some_and(|m| is_id(&m[1]) && level_of(l, &m[2], &ls[i + 1..block_end(&ls, i + 1)], default).is_some()))
+    ls.iter().enumerate().any(|(i, l)| LINE.head.captures(l).is_some_and(|m| is_id(&m[1]) && LINE.level_of(l, &m[2], &ls[i + 1..LINE.block_end(&ls, i + 1)], default).is_some()))
 }
 
 #[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
@@ -425,6 +466,8 @@ pub struct Project {
     /// (SCAN-40) `priority` and `effort` of `spec17.json`; None = the patterns of `spec_format.toml`.
     priority: Option<Patterns>,
     effort: Option<Patterns>,
+    /// The requirement-line rules: general, or the preset's.
+    pub(crate) line: &'static Line,
     /// The dominant one: it reads the files no profile knows by extension.
     main: Option<usize>,
     /// One per profile, built on first use.
@@ -497,10 +540,19 @@ impl Project {
             None => std::env::current_dir().map_err(|e| e.to_string())?,
         };
         // the config can move the specs folder, so look for spec17.json first
-        let base = start.ancestors().find(|d| d.join("spec17.json").exists()).unwrap_or(&start);
-        let first = Config::load(base)?;
+        let mut base = if root.is_some() { start.as_path() } else { start.ancestors().find(|d| d.join("spec17.json").exists()).unwrap_or(&start) };
+        let mut first = Config::load(base)?;
         // (SCAN-28) a repo with no specs still opens: only "no repo at all" is an error, so spec17 never walks `~` or `/` unasked
-        let root = if root.is_some() { start.clone() } else { find_root(&start, &first.specs).ok_or_else(|| format!("spec17: no repo here (no git work tree and no specs) in {} or above; run inside a repo or pass --root", start.display()))? };
+        // (SCAN-53) a preset's paths are relative to its spec17.json, even behind a nearer empty config.
+        let mut preset_root = first.sdd_style.is_some() && first.specs.is_empty();
+        if root.is_none() && first.specs.is_empty() && first.sdd_style.is_none()
+            && let Some((dir, cfg)) = base.ancestors().skip(1).filter(|d| d.join("spec17.json").exists())
+                .find_map(|d| Config::load(d).ok().filter(|c| c.sdd_style.is_some()).map(|c| (d, c))) {
+            base = dir;
+            first = cfg;
+            preset_root = true;
+        }
+        let root = if root.is_some() { start.clone() } else if preset_root { base.to_path_buf() } else { find_root(&start, &first.specs).ok_or_else(|| format!("spec17: no repo here (no git work tree and no specs) in {} or above; run inside a repo or pass --root", start.display()))? };
         let mut cfg = if root == base { first } else { Config::load(&root)? };
         let allow = detect::allow_list(&root);
         let ignore = detect::Ignore::load(&root);
@@ -510,8 +562,18 @@ impl Project {
         if let Some((field, p)) = named.iter().find_map(|(f, ps)| ps.iter().find(|p| !p.is_empty() && !detect::confined(&root, p, &allow)).map(|p| (f, p))) {
             return Err(format!("spec17: {field} {p} in spec17.json is outside the repo (see ALLOWED_PATHS)"));
         }
+        // Git paths and the preset's files use the same repo-relative spelling.
+        if cfg.sdd_style.is_some() && !cfg.specs.is_empty() {
+            let path = Path::new(&cfg.specs);
+            let relative = path.strip_prefix(&root).unwrap_or(path);
+            let normalized: PathBuf = relative.components().filter(|c| !matches!(c, std::path::Component::CurDir)).collect();
+            cfg.specs = if normalized.as_os_str().is_empty() { ".".into() } else { detect::slash(&normalized.to_string_lossy()) };
+        }
         // (SCAN-12) `specs` may name a folder or a file; left empty, the places come from the repo
-        let spec_paths = if cfg.specs.is_empty() {
+        // (SCAN-53) a preset reads its own files and never falls back; a computed main path stays out of `cfg.specs`
+        let spec_paths = if let Some(style) = cfg.sdd_style && cfg.specs.is_empty() {
+            detect::preset_files(&root, &allow, &ignore, style)
+        } else if cfg.specs.is_empty() {
             let v = if read { detect::spec_paths(&root, &allow, &ignore) } else { detect::spec_places(&root, &allow, &ignore) };
             cfg.specs = v.first().cloned().unwrap_or_default(); // the main one, as spec17.json would name it
             v
@@ -541,7 +603,8 @@ impl Project {
         let rx = Rx::new()?;
         let langs = profiles.iter().map(|_| OnceCell::new()).collect();
         let none = Lang::new(&detect::Profile::unknown(""), false)?;
-        Ok(Project { root, cfg, rx, profiles, priority, effort, main, langs, none, tests_by_path, allow, spec_paths, doc_dirs, files, ignore, cache: RefCell::default(), walked: RefCell::default(), graph: Some(graph), tests: OnceCell::new(), srcs: OnceCell::new(), specs: OnceCell::new(), gone: OnceCell::new() })
+        let line = line_rules(cfg.sdd_style);
+        Ok(Project { line, root, cfg, rx, profiles, priority, effort, main, langs, none, tests_by_path, allow, spec_paths, doc_dirs, files, ignore, cache: RefCell::default(), walked: RefCell::default(), graph: Some(graph), tests: OnceCell::new(), srcs: OnceCell::new(), specs: OnceCell::new(), gone: OnceCell::new() })
     }
 
     /// The CodeGraph index `open` already looked at (opened again if it was taken before).
@@ -651,6 +714,33 @@ impl Project {
         })
     }
 
+    // (SCAN-53, SCAN-56)
+    /// Whether requirement lines of `f` define and retire requirements. Without a preset, any spec file; with one, only its places
+    /// (or `specs`), decided by the path alone, so a deleted or historical file is judged the same.
+    pub(crate) fn defines(&self, f: &str) -> bool {
+        let Some(style) = self.cfg.sdd_style else { return true };
+        if self.ignore.hides(f) { return false; }
+        if self.cfg.specs.is_empty() { return style.matches(f); }
+        let path = Path::new(f);
+        let base = Path::new(&self.cfg.specs);
+        let Ok(relative) = path.strip_prefix(if base == Path::new(".") { Path::new("") } else { base }) else { return false; };
+        (relative.as_os_str().is_empty() || f.ends_with(".md")) && !relative.parent().is_some_and(|p| p.components().any(|c| detect::skipped_dir(&c.as_os_str().to_string_lossy())))
+    }
+
+    pub(crate) fn is_doc_dir(&self, d: &str) -> bool {
+        self.doc_dirs.iter().any(|x| x == d)
+    }
+
+    /// `detect::sdd_candidates` of this repo, under its own confinement and ignore rules.
+    pub fn sdd_candidates(&self) -> Vec<SddStyle> {
+        detect::sdd_candidates(&self.root, &self.allow, &self.ignore)
+    }
+
+    /// The `spec_files` that requirement lines are read from.
+    pub fn requirement_files(&self) -> impl Iterator<Item = &String> {
+        self.spec_files().iter().filter(|f| self.defines(f))
+    }
+
     // (SCAN-13)
     /// Reference docs and who links to them. `[ABC-12](path.md)` to an existing markdown file names that file by ID, and so does
     /// a decision-folder file `0003-title.md` (`ADR-0003`); IDs a bullet defines are left alone. Links to missing files go to `problems`.
@@ -701,13 +791,13 @@ impl Project {
         (docs, linked)
     }
 
-    /// The requirement that line `n` (1-based) of `ls`, matched by `LINE.head` as `m`, opens in `file`; `Err(id)` when it has no level.
+    /// The requirement that line `n` (1-based) of `ls`, matched by the project's line rules as `m`, opens in `file`; `Err(id)` when it has no level.
     /// One parser for the scan and for the two sides of a diff.
     pub(crate) fn spec_at(&self, file: &str, ls: &[String], n: usize, m: &regex::Captures) -> Result<Spec, String> {
         let (line, id) = (&ls[n - 1], m[1].to_string());
-        let j = block_end(ls, n);
+        let j = self.line.block_end(ls, n);
         let rest: Vec<String> = ls[n..j].iter().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect();
-        let Some(level) = level_of(line, &m[2], &rest, &self.cfg.default_level) else { return Err(id) };
+        let Some(level) = self.line.level_of(line, &m[2], &rest, &self.cfg.default_level) else { return Err(id) };
         let m1 = m.get(1).unwrap();
         let mut parts = vec![lead(&m[2], &level)];
         parts.extend(rest);
@@ -729,15 +819,15 @@ impl Project {
             Some(_) => "later",
         };
         // (SCAN-40)
-        let priority = self.priority.as_ref().unwrap_or(&LINE.priority).value(&text).map(str::to_ascii_uppercase);
-        let effort = self.effort.as_ref().unwrap_or(&LINE.effort).value(&text).map(str::to_string);
+        let priority = self.priority.as_ref().unwrap_or(&self.line.priority).value(&text).map(str::to_ascii_uppercase);
+        let effort = self.effort.as_ref().unwrap_or(&self.line.effort).value(&text).map(str::to_string);
         Ok(Spec { id, file: file.into(), line: n, end: j, level, text, priority, effort, mark: mark.into(), done })
     }
 
     // (SCAN-51)
     /// Whether the requirement line `n` (1-based) of `ls`, matched as `m`, got its level from `default_level`.
     pub(crate) fn defaulted(&self, ls: &[String], n: usize, m: &regex::Captures) -> bool {
-        !self.cfg.default_level.is_empty() && level_of(&ls[n - 1], &m[2], &ls[n..block_end(ls, n)], "").is_none()
+        !self.cfg.default_level.is_empty() && self.line.level_of(&ls[n - 1], &m[2], &ls[n..self.line.block_end(ls, n)], "").is_none()
     }
 
     // (SCAN-01)
@@ -747,7 +837,7 @@ impl Project {
     pub fn specs(&self, problems: &mut Vec<Issue>) -> IndexMap<String, Spec> {
         let mut found: IndexMap<String, Spec> = IndexMap::new();
         let mut defaulted: HashMap<String, String> = HashMap::new(); // id -> "file:line " of the level-less line holding it
-        for f in self.spec_files() {
+        for f in self.requirement_files() {
             let ls = self.lines(f);
             let gone = removed_lines(&ls);
             for (idx, line) in ls.iter().enumerate() {
@@ -755,9 +845,9 @@ impl Project {
                 if gone[idx] {
                     continue; // retired: `retired` lists them
                 }
-                let Some(m) = LINE.head.captures(line).filter(|m| is_id(&m[1])) else {
+                let Some(m) = self.line.head.captures(line).filter(|m| is_id(&m[1])) else {
                     // (SCAN-27)
-                    if LINE.unnamed.is_match(line) {
+                    if self.line.unnamed.is_match(line) {
                         let name = line.trim_start_matches(['#', ' ']).trim();
                         problems.push(Issue::uncounted(name, format!("{f}:{n} is a requirement without an ID, so no test can cite it; it is not counted")));
                     }
@@ -937,13 +1027,14 @@ impl Project {
     fn gone(&self) -> &(Vec<String>, Vec<String>) {
         self.gone.get_or_init(|| {
             let (mut struck, mut removed) = (vec![], vec![]);
-            for f in self.spec_files() {
+            for f in self.requirement_files() {
                 let ls = self.lines(f);
                 for (line, gone) in ls.iter().zip(removed_lines(&ls)) {
-                    if let Some(m) = self.rx.retired.captures(line).filter(|m| is_id(&m[1])) {
+                    // a struck-out line retires only where its opener is read: the same line without the strike
+                    if let Some(m) = self.rx.retired.captures(line).filter(|m| is_id(&m[1]) && (self.cfg.sdd_style.is_none() || self.line.head.is_match(&line.replace("~~", "")))) {
                         struck.push(m[1].to_string());
                     }
-                    if let Some(m) = LINE.head.captures(line).filter(|m| gone && is_id(&m[1])) {
+                    if let Some(m) = self.line.head.captures(line).filter(|m| gone && is_id(&m[1])) {
                         removed.push(m[1].to_string());
                     }
                 }

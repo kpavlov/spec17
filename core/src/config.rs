@@ -4,9 +4,55 @@ use serde_json::{Map, Value};
 use serde::Deserialize;
 use std::path::Path;
 
+// (SCAN-52)
+/// The SDD tool whose files and line syntax `sdd_style` selects.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SddStyle {
+    Kiro,
+    Openspec,
+    Speckit,
+}
+
+impl SddStyle {
+    /// In the order `doctor` lists them.
+    pub const ALL: [SddStyle; 3] = [SddStyle::Kiro, SddStyle::Openspec, SddStyle::Speckit];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            SddStyle::Kiro => "kiro",
+            SddStyle::Openspec => "openspec",
+            SddStyle::Speckit => "speckit",
+        }
+    }
+
+    /// Repo-relative paths of the requirement files; `*` is one folder.
+    pub fn paths(self) -> &'static [&'static str] {
+        match self {
+            SddStyle::Kiro => &[".kiro/specs/*/requirements.md"],
+            SddStyle::Openspec => &["openspec/specs/*/spec.md", "openspec/changes/*/specs/*/spec.md"],
+            SddStyle::Speckit => &["specs/*/spec.md", ".specify/specs/*/spec.md"],
+        }
+    }
+
+    // (SCAN-53)
+    /// Whether a repo-relative, `/`-separated path is one of this preset's files. A path rule only, so it judges deleted files too.
+    pub fn matches(self, rel: &str) -> bool {
+        !rel.starts_with("openspec/changes/archive/") && self.paths().iter().any(|pattern| {
+            pattern.split('/').count() == rel.split('/').count() && pattern.split('/').zip(rel.split('/')).enumerate().all(|(i, (p, c))| {
+                // OpenSpec's active change directories are explicit walk roots; their capability directories are walked.
+                let change = i == 2 && pattern.starts_with("openspec/changes/");
+                p == c || p == "*" && !c.is_empty() && (change || !detect::skipped_dir(c))
+            })
+        })
+    }
+}
+
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct Config {
+    /// Narrows where requirements are read and how their lines look; unset = general discovery.
+    pub sdd_style: Option<SddStyle>,
     /// Folder of `*.md` specs, relative to the root (also in subfolders).
     pub specs: String,
     pub tests: Vec<String>,
@@ -42,6 +88,9 @@ impl Config {
             let v: Value = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", f.display()))?;
             if let Some(k) = ["comment", "decl", "assert", "off", "case", "test_files"].into_iter().find(|k| v.get(k).is_some()) {
                 return Err(format!("{}: `{k}` moved into `profiles`: an entry like a [[profile]] of profiles.toml, e.g. {{\"name\": \"rust\", \"{}\": …}}", f.display(), if k == "test_files" { "test" } else { k }));
+            }
+            if let Some(x) = v.get("sdd_style").filter(|x| !x.is_null() && !SddStyle::ALL.iter().any(|s| x.as_str() == Some(s.name()))) {
+                return Err(format!("{}: `sdd_style` must be \"kiro\", \"speckit\" or \"openspec\", not {x}", f.display()));
             }
             serde_json::from_value(v).map_err(|e| format!("{}: {e}", f.display()))?
         } else {

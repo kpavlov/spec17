@@ -12,6 +12,11 @@ with non-ASCII spec text (the em dash of a normal bullet, Cyrillic, CJK). Each c
 timed twice: without a CodeGraph index, and, if `codegraph` is on PATH, on a copy of the repo indexed by it
 (target/bench/repo-<scale>-codegraph; indexing is not timed). Outputs are compared across revs: a speed-up must not change them.
 Stdlib only.
+
+`--sdd` instead times one build (the only rev given, default `.`) with `sdd_style` unset against each preset on the same
+generated repo: only `spec17.json` differs. Workload `same` has no requirement line outside the preset's files, so both
+settings must find the same IDs; `noise` adds look-alikes in designs, tasks, other spec folders and docs, which only the
+unset setting reads. The IDs are checked before timing.
 """
 import argparse, hashlib, json, os, shutil, statistics, subprocess, sys, time
 from pathlib import Path
@@ -57,6 +62,93 @@ def generate(scale: int) -> Path:
         w(f"docs/guide/{f:03d}.md", f"# Guide {f}\n\nProse that mentions {ids[f % len(ids)]} in passing — and [a link](../guide/{(f + 1) % n_docs:03d}.md).\n" * 20)
     (repo / ".done").write_text("")
     return repo
+
+
+STYLES = ["kiro", "speckit", "openspec"]
+
+
+def generate_sdd(scale: int, style: str, noise: bool) -> tuple[Path, list]:
+    """One repo per style and workload: 40×scale features of 25 requirements, sources, tests and Markdown around them."""
+    repo = BENCH / f"sdd-{style}-{'noise' if noise else 'same'}-{scale}"
+    n_features, per_feature, n_src, n_tests, n_docs = 40 * scale, 25, 200 * scale, 50 * scale, 100 * scale
+    ids = [f"GEN-{i:04d}" for i in range(1, n_features * per_feature + 1)]
+    if (repo / ".done").exists():
+        return repo, ids
+    shutil.rmtree(repo, ignore_errors=True)
+    w = lambda rel, text: ((repo / rel).parent.mkdir(parents=True, exist_ok=True), (repo / rel).write_text(text, encoding="utf-8"))
+    w("Cargo.toml", '[package]\nname = "gen"\nversion = "0.1.0"\nedition = "2021"\n')
+    fake = 0
+
+    def prose(title):
+        nonlocal fake
+        text = f"# {title}\n\n" + "Prose about the design — trade-offs, sequence and data.\n\n" * 20
+        if noise:
+            for _ in range(5):
+                fake += 1
+                text += f"- **NOI-{fake:05d}** MUST — a plausible line that defines no requirement.\n"
+        return text
+
+    for f in range(n_features):
+        mine = ids[f * per_feature:(f + 1) * per_feature]
+        name = f"{f:03d}-feature"
+        if style == "kiro":
+            base, spec = f".kiro/specs/{name}", "requirements.md"
+            body = "".join(f"### {i}: Case {i}\n\nWHEN case {i} happens THE SYSTEM SHALL handle it.\n\n" for i in mine)
+        elif style == "speckit":
+            base, spec = f"specs/{name}", "spec.md"
+            body = "## Requirements\n\n" + "".join(f"- **{i}**: System MUST handle case {i}.\n" for i in mine)
+        else:
+            base, spec = f"openspec/specs/{name}", "spec.md"
+            body = "## Requirements\n\n" + "".join(f"### Requirement: {i} Case\nThe system SHALL handle case {i}.\n\n#### Scenario: it happens\n- **WHEN** it does\n- **THEN** it is handled\n\n" for i in mine)
+        w(f"{base}/{spec}", f"# {name}\n\n{body}")
+        side = f"openspec/changes/change-{name}" if style == "openspec" else base
+        for doc in ["design.md", "tasks.md", "plan.md"]:
+            w(f"{side}/{doc}", prose(f"{doc} of {name}"))
+        if style == "openspec":
+            w(f"openspec/changes/archive/2026-01-01-{name}/specs/{name}/spec.md", f"### Requirement: OLD-{f:04d} archived\nThe system SHALL be gone.\n")
+    for f in range(n_docs):
+        w(f"docs/specs/{f:03d}.md", prose(f"Note {f}"))
+        w(f"docs/guide/{f:03d}.md", f"# Guide {f}\n\nMentions {ids[f % len(ids)]} — and [a link](../guide/{(f + 1) % n_docs:03d}.md).\n" * 20)
+    for f in range(n_src):
+        body = [f"//! Module {f}."]
+        for k in range(10):
+            i = (f * 10 + k) % len(ids)
+            body += [f"// ({ids[i]})", f"pub fn f{f}_{k}(x: u32) -> u32 {{", "    x * 2", "}", ""]
+        w(f"src/m{f:04d}.rs", "\n".join(body))
+    for f in range(n_tests):
+        body = ["use gen::*;", ""]
+        for k in range(10):
+            i = (f * 10 + k) % len(ids)
+            body += [f'#[doc = "[{ids[i]}]"]', "#[test]", f"fn t{f}_{k}() {{", f"    assert_eq!(f0_0({k}), {2 * k});", "}", ""]
+        w(f"tests/t{f:04d}.rs", "\n".join(body))
+    (repo / ".done").write_text("")
+    return repo, ids
+
+
+def bench_sdd(binary: Path, scale: int, runs: int) -> list:
+    rows = []
+    for style in STYLES:
+        for noise in [False, True]:
+            plain, want = generate_sdd(scale, style, noise)
+            repos = {False: plain}
+            if shutil.which("codegraph"):
+                (plain / "spec17.json").write_text("{}")
+                repos[True] = index(plain)
+            for graph, repo in repos.items():
+                found = {}
+                for setting in ["unset", style]:
+                    (repo / "spec17.json").write_text("{}" if setting == "unset" else json.dumps({"sdd_style": setting}))
+                    argv = [str(binary), "--root", str(repo), "--json", "status", "--all"]
+                    listed = json.loads(subprocess.run(argv, check=True, capture_output=True).stdout)["rows"]
+                    listed = [r for r in listed if r["state"] != "ref"]
+                    found[setting] = {r["id"] for r in listed}
+                    for cmd in COMMANDS:
+                        ts, h = run(binary, repo, cmd, runs)
+                        rows.append({"style": style, "workload": "noise" if noise else "same", "codegraph": graph, "sdd_style": setting, "command": " ".join(cmd), "requirements": len(listed), "spec_files": len({r["file"] for r in listed}), "files": sum(p.is_file() for p in plain.rglob("*")), "median_ms": round(statistics.median(ts), 1), "stdev_ms": round(statistics.pstdev(ts), 1), "output": h})
+                (repo / "spec17.json").unlink()
+                assert found[style] == set(want), f"{style}: the preset found {len(found[style])} IDs, expected {len(want)}"
+                assert found["unset"] >= set(want) and (noise or found["unset"] == set(want)), f"{style}: unset found {len(found['unset'])} IDs"
+    return rows
 
 
 def index(repo: Path) -> Path:
@@ -119,7 +211,20 @@ def main():
     ap.add_argument("--scale", type=int, default=1, help="repo size: 1 = 2,000 requirements, 400 source and 100 test files")
     ap.add_argument("--runs", type=int, default=10)
     ap.add_argument("--json", action="store_true", help="print one JSON document instead of the Markdown table")
+    ap.add_argument("--sdd", action="store_true", help="compare `sdd_style` unset with each preset, on one build")
     a = ap.parse_args()
+    if a.sdd:
+        rev = "." if a.revs == ["main", "HEAD"] else a.revs[0]
+        rows = bench_sdd(build(rev), a.scale, a.runs)
+        if a.json:
+            print(json.dumps({"rev": rev, "scale": a.scale, "runs": a.runs, "unit": "ms", "results": rows}, indent=2))
+            return
+        print(f"`{rev}`, scale {a.scale}, {a.runs} warm runs, median wall time (ms).\n")
+        print("| style | workload | CodeGraph | command | files | requirements unset → preset | spec files unset → preset | unset | preset | change |")
+        print("|---|---|---|---|--:|--:|--:|--:|--:|--:|")
+        for u, p in ((x, y) for x in rows if x["sdd_style"] == "unset" for y in rows if y["sdd_style"] != "unset" and all(x[k] == y[k] for k in ["style", "workload", "codegraph", "command"])):
+            print(f"| {u['style']} | {u['workload']} | {'yes' if u['codegraph'] else 'no'} | {u['command']} | {u['files']} | {u['requirements']} → {p['requirements']} | {u['spec_files']} → {p['spec_files']} | {u['median_ms']} | {p['median_ms']} | {(p['median_ms'] / u['median_ms'] - 1) * 100:+.1f}% |")
+        return
     repo = generate(a.scale)
     print(f"repo: {repo}", file=sys.stderr)
     repos = {False: repo}

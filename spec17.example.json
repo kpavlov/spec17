@@ -1,5 +1,5 @@
 {
-  "specs": "docs/specs",
+  "sdd_style": "speckit",
   "tests": ["Tests"],
   "src": ["Sources"],
   "ext": ["swift"],

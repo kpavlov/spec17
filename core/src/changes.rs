@@ -8,7 +8,7 @@ use regex::Regex;
 use serde::Serialize;
 use std::{collections::{HashMap, HashSet}, rc::Rc, sync::LazyLock};
 
-static HUNK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@").unwrap());
+static HUNK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@").unwrap());
 static HEADER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@").unwrap());
 
 /// The longest diff `file_diff` returns.
@@ -150,9 +150,9 @@ pub fn parse_hunks(diff: &str) -> IndexMap<String, Vec<Hunk>> {
             new = unquote(p.trim_end()).strip_prefix("b/").map(str::to_owned);
         } else if let Some(m) = HUNK.captures(line) && let Some(path) = new.clone().or(old.clone()) {
             let num = |i: usize, d: i64| m.get(i).map_or(d, |x| x.as_str().parse().unwrap_or(d));
-            (rem_o, rem_n) = (num(1, 1), num(3, 1));
+            (rem_o, rem_n) = (num(2, 1), num(4, 1));
             let v = out.entry(path.clone()).or_default();
-            v.push(Hunk { header: line.to_string(), new_start: num(2, 0), new_len: rem_n, removed: vec![], added: vec![] });
+            v.push(Hunk { header: line.to_string(), new_start: num(3, 0), new_len: rem_n, removed: vec![], added: vec![] });
             cur = Some((path, v.len() - 1));
         }
     }
@@ -204,6 +204,11 @@ impl Project {
             extra.push("-w");
         }
         Ok(parse_hunks(&self.run(self.diff_args(o, &extra)?)?))
+    }
+
+    /// A rename across a preset's places: only one of its sides defines requirements (SCAN-55).
+    fn crossed(&self, f: &FileChange) -> bool {
+        self.cfg.sdd_style.is_some() && f.old_path.as_deref().is_some_and(|old| self.defines(old) != self.defines(&f.path))
     }
 
     // (SCAN-18)
@@ -361,11 +366,26 @@ impl<'a> Kinds<'a> {
         let under = |d: &str| d == "." || f == d || f.starts_with(&format!("{d}/"));
         let ext = f.rsplit_once('.').is_some_and(|(_, x)| self.p.cfg.ext.iter().any(|y| y == x));
         let test = gone && ext && self.p.is_test_path(f);
+        // (SCAN-55) with a preset the path alone says whether a gone file held requirements: its old content never does.
+        let deleted_spec = gone && if self.p.cfg.sdd_style.is_some() {
+            self.p.defines(f) || (f.ends_with(".md") && self.p.spec_paths().into_iter().any(|d| self.p.is_doc_dir(d) && under(d)))
+        } else {
+            f.ends_with(".md") && (self.p.spec_paths().into_iter().any(under) || at.iter().any(|r| self.p.git(&["show", &format!("{r}:./{f}")]).is_ok_and(|t| crate::scan::holds_requirement(&t, &self.p.cfg.default_level))))
+        };
         [
-            ("spec", self.specs.contains(f) || (gone && f.ends_with(".md") && (self.p.spec_paths().into_iter().any(under) || at.iter().any(|r| self.p.git(&["show", &format!("{r}:./{f}")]).is_ok_and(|t| crate::scan::holds_requirement(&t, &self.p.cfg.default_level)))))),
+            ("spec", self.specs.contains(f) || deleted_spec),
             ("test", self.tests.contains(f) || test),
             ("src", self.src.contains(f) || (gone && ext && !test && self.p.cfg.src.iter().any(|d| under(d)))),
         ].into_iter().filter(|(_, yes)| *yes).map(|(r, _)| r).collect()
+    }
+
+    /// `roles` of the new path, plus spec for a rename out of a preset's places: its old side held requirements (SCAN-55).
+    fn of_change(&self, f: &FileChange, at: &[String]) -> Vec<&'static str> {
+        let mut r = self.roles(&f.path, at);
+        if !r.contains(&"spec") && self.p.cfg.sdd_style.is_some() && f.old_path.as_deref().is_some_and(|old| self.p.defines(old)) {
+            r.insert(0, "spec");
+        }
+        r
     }
 }
 
@@ -439,7 +459,7 @@ pub struct Changes {
 
 #[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct HunkInfo {
-    /// The `@@` line of the unified diff.
+    /// The `@@` line of the unified diff, or the rename target for a preset scope change.
     pub header: String,
     pub requirements: Vec<HunkReq>,
 }
@@ -515,7 +535,7 @@ impl Analysis {
         let mut add = |side: usize, file: &str, ls: &[String]| {
             let gone = crate::scan::removed_lines(ls);
             for (i, l) in ls.iter().enumerate().filter(|(i, _)| !gone[*i]) {
-                let Some(m) = crate::scan::LINE.head.captures(l).filter(|m| crate::scan::is_id(&m[1])) else { continue };
+                let Some(m) = self.p.line.head.captures(l).filter(|m| crate::scan::is_id(&m[1])) else { continue };
                 if let Ok(s) = self.p.spec_at(file, ls, i + 1, &m) {
                     // ponytail: first definition wins, an OpenSpec change over its base as in `specs`; unchanged files are not read.
                     // (SCAN-51) A level-less line is a reference to a definition elsewhere, and an explicit one replaces it.
@@ -532,24 +552,25 @@ impl Analysis {
                 }
             }
         };
-        for f in files.iter().filter(|f| kinds.roles(&f.path, &o.seen_at()).contains(&"spec")) {
+        for f in files.iter().filter(|f| kinds.of_change(f, &o.seen_at()).contains(&"spec")) {
             let old = f.old_path.as_deref().unwrap_or(&f.path);
-            add(0, old, &self.old_lines(o, old));
-            add(1, &f.path, &self.new_lines(o, &f.path));
+            if self.p.defines(old) { add(0, old, &self.old_lines(o, old)); }
+            if self.p.defines(&f.path) { add(1, &f.path, &self.new_lines(o, &f.path)); }
         }
         sides
     }
 
     /// The text of a removed bullet line: what follows the ID, minus the level that opens it.
     fn bullet_text(&self, line: &str) -> String {
-        let rest = crate::scan::LINE.head.captures(line).map_or(line, |m| m.get(2).map_or(line, |r| r.as_str()));
-        let lv = crate::scan::LINE.level.find(rest).map_or("", |m| m.as_str());
+        let rest = self.p.line.head.captures(line).map_or(line, |m| m.get(2).map_or(line, |r| r.as_str()));
+        let lv = self.p.line.level.find(rest).map_or("", |m| m.as_str());
         chars(&crate::scan::lead(rest, lv), 160)
     }
 
     fn mentions(&self, file: &str, role: &str, line: &str) -> Vec<String> {
         match role {
-            "spec" => crate::scan::LINE.head.captures(line).map(|m| m[1].to_string()).filter(|i| crate::scan::is_id(i)).into_iter().collect(),
+            "spec" if self.p.defines(file) => self.p.line.head.captures(line).map(|m| m[1].to_string()).filter(|i| crate::scan::is_id(i)).into_iter().collect(),
+            "spec" => vec![],
             "test" => self.p.tagged(line),
             _ => self.p.lang(file).comment_of(line).map(|c| self.p.rx.mention.captures_iter(c).map(|m| m[1].to_string()).filter(|i| crate::scan::is_id(i)).collect()).unwrap_or_default(),
         }
@@ -563,7 +584,10 @@ impl Analysis {
             let n = i + 1;
             for id in self.mentions(file, role, l) {
                 let end = if role == "spec" {
-                    crate::scan::block_end(ls, n)
+                    if self.p.cfg.sdd_style.is_some() && self.p.line.head.captures(l).is_some_and(|m| self.p.spec_at(file, ls, n, &m).is_err()) {
+                        continue;
+                    }
+                    self.p.line.block_end(ls, n)
                 } else {
                     unit_end(ls, n).unwrap_or(ls.len())
                 };
@@ -593,17 +617,26 @@ impl Analysis {
         };
         for &role in roles {
             let units = self.units(file, role, ls);
-            let (now, before) = (sigs(&units, ls), sigs(&self.units(file, role, old), old));
+            let old_units = self.units(file, role, old);
+            let (now, before) = (sigs(&units, ls), sigs(&old_units, old));
+            let preset_spec = role == "spec" && self.p.cfg.sdd_style.is_some();
             let present: HashSet<&str> = units.iter().map(|u| u.0.as_str()).collect();
             let (added, changed, removed) = match role { "spec" => ("added", "edited", "removed"), "test" => ("tag added", "changed", "tag removed"), _ => ("citation added", "changed", "citation removed") };
             for (k, h) in hs.iter().enumerate() {
                 let (lo, hi) = (h.new_start, h.new_start + h.new_len.max(1) - 1);
-                let gone: HashMap<String, String> = h.removed.iter().flat_map(|l| self.mentions(file, role, l).into_iter().map(|id| (id, l.trim().to_string()))).collect();
+                let gone: IndexMap<String, String> = if preset_spec {
+                    let start = HUNK.captures(&h.header).and_then(|m| m[1].parse::<i64>().ok()).unwrap_or(0);
+                    let end = start + h.removed.len() as i64;
+                    old_units.iter().filter(|(_, a, b)| if h.removed.is_empty() { (*a as i64) <= start && start < (*b as i64) } else { (*a as i64) < end && (*b as i64) >= start })
+                        .map(|(id, a, _)| (id.clone(), old[*a - 1].trim().to_string())).collect()
+                } else {
+                    h.removed.iter().flat_map(|l| self.mentions(file, role, l).into_iter().map(|id| (id, l.trim().to_string()))).collect()
+                };
                 for (id, a, b) in &units {
                     let (a, b) = (*a as i64, *b as i64);
                     // a pure deletion (no new lines) sits between two lines: it touches only a unit that spans both
                     if (h.new_len > 0 && a <= hi && b >= lo) || (h.new_len == 0 && a <= h.new_start && b > h.new_start) {
-                        let fresh = h.new_len > 0 && a >= lo && a <= hi && !gone.contains_key(id);
+                        let fresh = if preset_spec { !before.contains_key(id) } else { h.new_len > 0 && a >= lo && a <= hi && !gone.contains_key(id) };
                         if !fresh && before.get(id) == now.get(id) {
                             continue;
                         }
@@ -620,12 +653,29 @@ impl Analysis {
         out
     }
 
+    /// (SCAN-55) A rename across preset boundaries adds or removes every accepted requirement, even without content edits.
+    fn crossed_notes(&self, o: &ChangeOpts, f: &FileChange) -> Vec<Note> {
+        let added = self.p.defines(&f.path);
+        let ls = if added { self.new_lines(o, &f.path).to_vec() } else { self.old_lines(o, f.old_path.as_deref().unwrap_or(&f.path)) };
+        let gone = crate::scan::removed_lines(&ls);
+        ls.iter().enumerate().filter(|(i, _)| !gone[*i]).filter_map(|(i, l)| {
+            let m = self.p.line.head.captures(l).filter(|m| crate::scan::is_id(&m[1]))?;
+            self.p.spec_at(&f.path, &ls, i + 1, &m).ok()?;
+            let (action, line, text) = if added { ("added", Some(i + 1), None) } else { ("removed", None, Some(l.trim().to_string())) };
+            Some(Note { id: m[1].to_string(), role: "spec", action, file: f.path.clone(), line, text })
+        }).collect()
+    }
+
     fn notes_of(&self, o: &ChangeOpts, files: &[FileChange], kinds: &Kinds, patch: IndexMap<String, Vec<Hunk>>) -> Result<Vec<Note>, String> {
-        let mut out = vec![];
+        let mut out: Vec<Note> = files.iter().filter(|f| self.p.crossed(f)).flat_map(|f| self.crossed_notes(o, f)).collect();
         for (f, hs) in self.p.hunks(o, files, patch)? {
-            let roles = kinds.roles(&f, &o.seen_at());
+            let mut roles = kinds.roles(&f, &o.seen_at());
+            let change = files.iter().find(|x| x.path == f);
+            if change.is_some_and(|f| self.p.crossed(f)) {
+                roles.retain(|r| *r != "spec");
+            }
             if !roles.is_empty() {
-                let old = self.old_lines(o, files.iter().find(|x| x.path == f).and_then(|x| x.old_path.as_deref()).unwrap_or(&f));
+                let old = self.old_lines(o, change.and_then(|x| x.old_path.as_deref()).unwrap_or(&f));
                 out.extend(self.hunk_notes(&f, &hs, &self.new_lines(o, &f), &old, &roles).into_iter().flatten());
             }
         }
@@ -711,12 +761,12 @@ impl Analysis {
     pub fn history(&self, base: &str, head: &str, limit: usize, o: &ChangeOpts) -> Result<History, String> {
         let mut h = self.p.history(base, head, limit)?;
         let kinds = Kinds::of(&self.p);
-        let shows = |f: &str, sha: &str| (o.show_ignored || !self.p.ignored(f)) && (o.show_all || !kinds.roles(f, &[format!("{sha}^"), sha.to_string()]).is_empty());
+        let shows = |f: &FileChange, sha: &str| (o.show_ignored || !self.p.ignored(&f.path)) && (o.show_all || !kinds.of_change(f, &[format!("{sha}^"), sha.to_string()]).is_empty());
         if o.ignore_whitespace {
             // `--name-status` does not honour `-w`, so this needs a patch per commit
             h.commits.retain(|c| {
                 let o = ChangeOpts { commit: c.sha.clone(), ..o.clone() };
-                self.p.file_changes(&o).is_ok_and(|fs| fs.iter().any(|f| shows(&f.path, &c.sha)))
+                self.p.file_changes(&o).is_ok_and(|fs| fs.iter().any(|f| shows(f, &c.sha)))
             });
         } else if !h.commits.is_empty() {
             // one `git log` for all of them
@@ -727,7 +777,12 @@ impl Analysis {
             let kept: HashSet<&str> = log.split('\u{1e}').filter_map(|block| {
                 let mut ls = block.lines();
                 let sha = ls.next()?;
-                ls.filter_map(|l| l.split_once('\t').and_then(|(_, f)| f.rsplit('\t').next())).any(|f| shows(&unquote(f), sha)).then_some(sha)
+                ls.filter_map(|l| {
+                    let mut names = l.split_once('\t')?.1.split('\t').map(unquote);
+                    let first = names.next()?;
+                    let (old_path, path) = match names.next() { Some(n) => (Some(first), n), None => (None, first) };
+                    Some(FileChange { path, old_path, change: "modified", stage: "committed" })
+                }).any(|f| shows(&f, sha)).then_some(sha)
             }).collect();
             h.commits.retain(|c| kept.contains(c.sha.as_str()));
         }
@@ -782,7 +837,7 @@ impl Analysis {
             }
         }).collect();
         let files = files.into_iter().filter_map(|f| {
-            let r = kinds.roles(&f.path, &o.seen_at());
+            let r = kinds.of_change(&f, &o.seen_at());
             let kind = ["spec", "test", "src"].into_iter().find(|k| r.contains(k)).unwrap_or("other");
             (o.show_all || kind != "other").then(|| ChangedFile { path: f.path, old_path: f.old_path, change: f.change.into(), stage: f.stage.into(), kind: kind.into() })
         }).collect();
@@ -799,7 +854,7 @@ impl Analysis {
     /// `file_diff` with the file listing of `o` already in hand, for a caller that diffs many files of one change set.
     pub fn file_diff_in(&self, path: &str, o: &ChangeOpts, files: &[FileChange]) -> Result<FileDiff, String> {
         let kinds = Kinds::of(&self.p);
-        let f = files.iter().find(|f| f.path == path && (o.show_all || !kinds.roles(path, &o.seen_at()).is_empty())).ok_or_else(|| format!("{path}: not a changed file"))?.clone();
+        let f = files.iter().find(|f| f.path == path && (o.show_all || !kinds.of_change(f, &o.seen_at()).is_empty())).ok_or_else(|| format!("{path}: not a changed file"))?.clone();
         let paths: Vec<String> = f.old_path.iter().cloned().chain([f.path.clone()]).collect();
         let text = if f.stage == "untracked" {
             match self.p.untracked_text(path) {
@@ -815,7 +870,9 @@ impl Analysis {
         let mut z = self.p.diff_args(o, if o.ignore_whitespace { &["-U0", "-w"] } else { &["-U0"] })?;
         z.extend(paths);
         let zero = if f.stage == "untracked" { self.p.hunks(o, std::slice::from_ref(&f), IndexMap::new())?.shift_remove(path).unwrap_or_default() } else { parse_hunks(&self.p.run(z)?).shift_remove(path).unwrap_or_default() };
-        let roles = kinds.roles(path, &o.seen_at());
+        let mut roles = kinds.roles(path, &o.seen_at());
+        let crossed = self.p.crossed(&f);
+        if crossed { roles.retain(|r| *r != "spec"); }
         let notes = if roles.is_empty() { vec![vec![]; zero.len()] } else { self.hunk_notes(path, &zero, &self.new_lines(o, path), &self.old_lines(o, f.old_path.as_deref().unwrap_or(path)), &roles) };
         let mut hunks: Vec<(i64, i64, HunkInfo)> = text.lines().filter(|l| l.starts_with("@@")).filter_map(|l| {
             let m = HEADER.captures(l)?;
@@ -836,7 +893,15 @@ impl Analysis {
         if more > 0 {
             diff += &format!("… {more} more lines\n");
         }
-        Ok(FileDiff { path: f.path, old_path: f.old_path, change: f.change.into(), stage: f.stage.into(), diff, hunks: hunks.into_iter().map(|h| h.2).collect() })
+        let mut hunks: Vec<HunkInfo> = hunks.into_iter().map(|h| h.2).collect();
+        // Scope changes belong to the rename itself, including when Git has no content hunk.
+        if crossed && let Some(header) = text.lines().find(|l| l.starts_with("rename to ")) {
+            let mut seen = HashSet::new();
+            let requirements = self.crossed_notes(o, &f).into_iter().filter(|n| seen.insert(n.id.clone()))
+                .map(|n| HunkReq { id: n.id, role: n.role.into(), action: n.action.into() }).collect();
+            hunks.insert(0, HunkInfo { header: header.into(), requirements });
+        }
+        Ok(FileDiff { path: f.path, old_path: f.old_path, change: f.change.into(), stage: f.stage.into(), diff, hunks })
     }
 }
 
