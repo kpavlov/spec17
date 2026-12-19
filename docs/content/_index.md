@@ -17,6 +17,8 @@ The scan runs locally without an LLM. To link a test to a requirement, add its I
 
 - [Browse the CLI and dashboard reference](usage/)
 - [Write Markdown requirements and link tests](specs/)
+- [Scan Kiro, GitHub Spec Kit or OpenSpec projects](specs/#sdd-format-presets)
+- [Check requirements in GitHub Actions](usage/#check-requirements-in-ci)
 - [Connect a coding assistant over MCP](agents/)
 
 ![spec17 Changes view showing recent commits and the requirements they may affect](img/changes.png)

@@ -21,6 +21,8 @@ The last command should print a version number. For Intel Macs and other systems
 
 ## 2. Scan a project
 
+If you use Kiro, GitHub Spec Kit or OpenSpec, run `spec17 doctor` to see which [format preset](../specs/#sdd-format-presets) it detects. Set `sdd_style` in `spec17.json` to apply the preset.
+
 From the project root, run the report.
 
 ```sh
@@ -49,7 +51,7 @@ On a shared computer, use `spec17 report` or configure an assistant with [stdio]
 
 In a Git repository with a committed spec, make a small edit to a Markdown requirement and leave the edit uncommitted. Open **Changes** in the dashboard and switch the requirements list to **Diff** to compare the wording. Select a requirement to see its test and code references.
 
-For a branch comparison or the CLI equivalent, see [Review requirement changes](../usage/#review-requirement-changes).
+For a branch comparison or the CLI equivalent, see [Review requirement changes](../usage/#review-requirement-changes). To include the report in pull requests, [set up GitHub Actions](../usage/#check-requirements-in-ci).
 
 ## Try an example
 
