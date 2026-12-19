@@ -1483,7 +1483,7 @@ dependencies = [
 
 [[package]]
 name = "spec17"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "anstream",
  "anstyle",
@@ -1508,7 +1508,7 @@ dependencies = [
 
 [[package]]
 name = "spec17-core"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "ignore",
  "indexmap",
