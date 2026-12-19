@@ -2,7 +2,8 @@
 title: Install spec17 and scan a project
 linkTitle: Quickstart
 weight: 5
-description: Install spec17 and see which requirements in a project have tagged tests or links to code.
+seoTitle: Get started with requirements traceability
+description: Install spec17 on macOS, Linux or Windows. Scan a sample Git project, find a missing test tag and see how adding a test changes the report.
 ---
 
 Scan a local project to see which requirements have tagged tests or code references. If you don't have a project to scan, install spec17 and [try the example](#try-an-example).
@@ -17,7 +18,9 @@ brew install kpavlov/spec17/spec17
 spec17 --version
 ```
 
-The last command should print a version number. For Intel Macs and other systems without a prebuilt release, see [Build from source](#build-from-source).
+For standalone binaries and SHA-256 checksums, open the [latest release](https://github.com/kpavlov/spec17/releases/latest). On Windows x64, download the ZIP ending in `-windows-x86_64.zip`, extract `spec17.exe` and add its folder to `PATH`. Run `spec17 --version` to check the installation.
+
+For Intel Macs and other systems without a prebuilt release, see [Build from source](#build-from-source).
 
 ## 2. Scan a project
 
@@ -29,7 +32,7 @@ From the project root, run the report.
 spec17 report
 ```
 
-The report summarizes tagged test coverage and lists items to review. For example, a requirement listed as `src-only` has a code citation but no tagged test. Coverage counts tags in the project without running the tests.
+The report summarizes tagged test coverage and lists items to review. For example, a requirement listed as `src-only` has a code citation but no tagged test. See [how requirements coverage differs from code coverage](../coverage/).
 
 If the report shows zero requirements, run `spec17 doctor` to check where spec17 looked. Make sure the project uses a [supported requirement format](../specs/#requirement-styles).
 
@@ -51,14 +54,15 @@ On a shared computer, use `spec17 report` or configure an assistant with [stdio]
 
 In a Git repository with a committed spec, make a small edit to a Markdown requirement and leave the edit uncommitted. Open **Changes** in the dashboard and switch the requirements list to **Diff** to compare the wording. Select a requirement to see its test and code references.
 
-For a branch comparison or the CLI equivalent, see [Review requirement changes](../usage/#review-requirement-changes). To include the report in pull requests, [set up GitHub Actions](../usage/#check-requirements-in-ci).
+For a branch comparison or the CLI equivalent, see [Review requirement changes](../usage/#review-requirement-changes). To include the report in pull requests, [set up GitHub Actions](../github-actions/).
 
 ## Try an example
 
-This example creates a temporary project with requirements, source code, and a tagged test. You don't need Python to scan the files.
+After installing spec17, run this example in Bash, Zsh or Git Bash. It creates a temporary Git repository with two requirements and one tagged test. You don't need Python to scan the files.
 
 ```sh
 cd "$(mktemp -d)" && mkdir -p specs src tests && {
+git init -q
 cat > specs/greeter.md <<'EXAMPLE'
 # Greeter
 
@@ -77,6 +81,8 @@ def test_greets_by_name():
     """[GRT-01] greets by name"""
     assert greet("Ada") == "Hello, Ada!"
 EXAMPLE
+git add specs src tests
+git -c user.name=Example -c user.email=example@example.org commit -qm "Add greeter"
 spec17 report
 }
 ```
@@ -139,6 +145,29 @@ $ spec17 status --missing
 </code></pre>
 
 </details>
+
+### Add the missing test
+
+In the same terminal, run the check that CI will use.
+
+```sh
+spec17 report --fail-on unimplemented
+```
+
+The command exits with status `1` because `GRT-02` has no tagged test or source citation. Add a test for the default greeting and repeat the check.
+
+```sh
+cat >> tests/test_greeter.py <<'EXAMPLE'
+
+def test_default_greeting():
+    """[GRT-02] greets the world"""
+    assert greet() == "Hello, world!"
+EXAMPLE
+spec17 report --fail-on unimplemented
+spec17 changes
+```
+
+The report now shows `tested 2 (100%)` and exits with status `0`. `spec17 changes` links the new test to `GRT-02`. Run your test suite to check the greeting itself.
 
 ## Connect an AI coding assistant {#4-connect-an-ai-coding-assistant}
 

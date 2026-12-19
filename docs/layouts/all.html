@@ -6,7 +6,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  {{- $title := printf "%s · %s" .Title site.Title }}
+  {{- $title := printf "%s · %s" (.Params.seoTitle | default .Title) site.Title }}
   <title>{{ $title }}</title>
   {{- $desc := .Description | default site.Home.Description }}
   <meta name="description" content="{{ $desc }}">
@@ -21,13 +21,32 @@
   <meta property="og:description" content="{{ $desc }}">
   <meta property="og:url" content="{{ .Permalink }}">
   <meta property="og:type" content="website">
+  {{- $image := "img/social.png" | absURL }}
+  <meta property="og:image" content="{{ $image }}">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="spec17 dashboard showing a Git diff of Markdown requirements">
+  <meta name="twitter:card" content="summary_large_image">
   {{- if .IsHome }}
   <link rel="alternate" type="text/plain" href="{{ (.OutputFormats.Get "llms").Permalink }}" title="Documentation index">
   <link rel="alternate" type="text/plain" href="{{ (.OutputFormats.Get "llmsfull").Permalink }}" title="Full documentation">
   {{- $repo := "https://github.com/kpavlov/spec17" }}
-  <script type="application/ld+json">{{ dict "@context" "https://schema.org" "@type" "SoftwareApplication" "name" site.Title "applicationCategory" "DeveloperApplication" "operatingSystem" "macOS, Linux, Windows" "url" .Permalink "sameAs" $repo "description" $desc }}</script>
+  {{- $publisher := dict "@type" "Organization" "name" "IT Staff OÜ" "url" "https://itstaff.ee/" }}
+  <script type="application/ld+json">{{ dict
+    "@context" "https://schema.org" "@type" "WebSite"
+    "name" site.Title "url" .Permalink "publisher" $publisher
+  }}</script>
+  <script type="application/ld+json">{{ dict
+    "@context" "https://schema.org" "@type" "SoftwareApplication"
+    "name" site.Title "url" .Permalink "description" $desc
+    "applicationCategory" "DeveloperApplication" "operatingSystem" "macOS, Linux, Windows"
+    "publisher" $publisher "image" $image "sameAs" $repo
+    "downloadUrl" (printf "%s/releases/latest" $repo)
+    "license" (printf "%s/blob/main/LICENSE" $repo)
+    "featureList" (slice "Requirements traceability" "Git change review" "Tagged test coverage" "MCP server")
+  }}</script>
   {{- end }}
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3E%3Crect width=%2716%27 height=%2716%27 rx=%273%27 fill=%27%23a100ff%27/%3E%3Cpath d=%27M4 8.5l2.5 2.5L12 5%27 stroke=%27white%27 stroke-width=%271.8%27 fill=%27none%27/%3E%3C/svg%3E" />
+  <link rel="icon" href="{{ "favicon.svg" | relURL }}" type="image/svg+xml" sizes="any">
   <link rel="stylesheet" href="{{ "tokens.css" | relURL }}">
   <link rel="stylesheet" href="{{ "style.css" | relURL }}">
   <link rel="stylesheet" href="{{ "syntax.css" | relURL }}">
@@ -46,7 +65,7 @@
 <body>
   {{- if $analytics }}
   {{/* (SITE-20) first in the page, so the keyboard reaches it first */}}
-  <section id="consent" aria-label="Cookie consent" hidden>
+  <section data-nosnippet id="consent" aria-label="Cookie consent" hidden>
     <p>May IT Staff OÜ use Google Analytics cookies to measure visits? Data goes to Google and may be processed outside the EU. You can withdraw under Cookie settings in the footer. <a href="{{ (site.GetPage "/cookies").RelPermalink }}">Cookie policy</a> · <a href="{{ (site.GetPage "/privacy").RelPermalink }}">Privacy policy</a></p>
     <div><button type="button" data-consent="denied">Reject</button><button type="button" data-consent="granted">Accept</button></div>
   </section>
@@ -78,7 +97,7 @@
       <div class="page-head">
         <h1>{{ .Title }}</h1>
         {{- with .OutputFormats.Get "markdown" }}
-        <div class="page-actions">
+        <div data-nosnippet class="page-actions">
           <button class="copy-page" type="button" data-markdown="{{ .RelPermalink }}" hidden>Copy page</button>
           <details>
             <summary aria-label="More page actions"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.2 6.2 8 10l3.8-3.8.9.9L8 11.8 3.3 7.1z"/></svg></summary>
