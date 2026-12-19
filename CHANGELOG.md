@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.13.0
+
+### Added
+
+- SDD format presets (`sdd_style`) for Kiro, GitHub Spec Kit and OpenSpec, including preset-specific discovery, parsing and change tracking. OpenSpec changes override base requirements and can retire them. `doctor` suggests detected presets. Requirement IDs must be unique across the repository.
+- GitHub Action with configurable evidence gates, job summaries, pull request change reports and optional PR comments.
+- `spec17 report --fail-on unimplemented,invalid_tests,spec_issues` exits with status 1 when any selected problem kind is non-zero. CI gates are opt-in.
+
+### Changed
+
+- Optimize release builds for speed. CLI benchmarks with 8,000 requirements run 7–10% faster than the previous size-optimized profile on Apple Silicon.
+- Update `rusqlite` to 0.44.
+
+### Fixed
+
+- Test detection for Python multiline strings and JavaScript/TypeScript test calls with options objects before callbacks.
+- MCP review schemas mark omitted signature and sign-off fields as optional.
+- Concurrent creation of `.mcp.json` preserves both MCP server entries.
+- Dashboard refreshes spec and source files after rescan, preserves scroll position and renders inline code correctly in release builds.
+
 ## 0.12.0
 
 ### Added
