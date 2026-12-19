@@ -46,7 +46,7 @@
     <text class="label" x="126" y="116" text-anchor="start">Dashboard / CLI</text>
     <text class="label" x="434" y="116" text-anchor="end">MCP</text>
     <text class="name" x="280" y="176">spec17</text>
-    <text class="label" x="280" y="200">Reports evidence</text>
+    <text class="label" x="280" y="200">Finds links</text>
     <text class="label" x="99" y="281">Reads</text>
     <text class="label" x="480" y="281">Reads if present</text>
     <text class="name" x="144" y="329">Project files</text>

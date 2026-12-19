@@ -2,10 +2,11 @@
 title: MCP setup for coding assistants
 linkTitle: Agents
 weight: 30
-description: Connect an AI coding assistant to your local spec17 MCP server and load or install the bundled skills.
+seoTitle: Requirements traceability MCP server for coding assistants
+description: Connect a coding assistant to spec17 over stdio or HTTP. Trace requirements to tests, inspect Git changes and review code references.
 ---
 
-Connect your coding assistant to a local spec17 MCP server to search a project’s requirements, tests, and source references. The bundled skills show the assistant how to trace evidence and prepare requirement changes for review.
+Connect your coding assistant to a local spec17 MCP server to search a project’s requirements, tests, and source references. The bundled skills show the assistant how to find tagged tests and source citations and prepare requirement changes for review.
 
 ## stdio or HTTP
 
@@ -70,7 +71,27 @@ Each server opens one project. To serve several projects, start a server on a di
 
 ### Try a request
 
-Ask your assistant “Which requirements in this project have no linked tests?”
+**Review a branch**
+
+```text
+Compare this branch with main. List changed requirements and link to
+their tagged tests and source citations. Flag assertions that still
+expect the previous behavior.
+```
+
+**Find missing test tags**
+
+```text
+Find MUST requirements with no tagged tests. Look for existing tests
+that exercise each behavior before suggesting a new test.
+```
+
+**Check one requirement** (replace `API-02` with an ID from your project)
+
+```text
+Trace API-02. Show what the code does, what the tests assert and
+which acceptance criteria still need review. Cite files and lines.
+```
 
 ## Install the skill and an MCP entry
 

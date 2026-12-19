@@ -2,7 +2,8 @@
 title: CLI and dashboard reference
 linkTitle: Usage
 weight: 10
-description: Run spec17 commands to see requirements, tagged tests, code references and Git changes. Check requirements in CI with GitHub Actions.
+seoTitle: Requirements traceability CLI and dashboard
+description: Compare requirement changes in Git, trace IDs to tests and code, and review or sign requirement decisions with the spec17 CLI and dashboard.
 ---
 
 ## Review requirement changes
@@ -115,35 +116,7 @@ This checks the whole project, including existing findings. Run your test suite 
 
 ### GitHub Actions
 
-Save this workflow as `.github/workflows/spec17.yml` to show changed requirements and problems in the job summary. The example enables the same checks as the CLI command above. Omit `fail-on` to report findings without failing the job on those counts.
-
-```yaml
-name: spec17
-on: pull_request
-permissions:
-  contents: read
-
-jobs:
-  report:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: kpavlov/spec17@v0.13.0
-        with:
-          version: "0.13.0"
-          fail-on: unimplemented,invalid_tests,spec_issues
-```
-
-The action verifies the release archive checksum, runs `doctor` and `report`, and logs the JSON report. It supports Linux x64 and arm64, macOS arm64 and Windows x64. Full Git history lets it compare pull requests against the merge base and pushes against the previous commit.
-
-| Input | Effect |
-| --- | --- |
-| `summary` | Defaults to `changes,problems`. Add `coverage`, `codegraph` or `reviews` to the comma-separated list. File links point to the checked-out commit and line where available. |
-| `pr-comment: true` | Post the summary on the PR and update the same comment on subsequent runs. Add `pull-requests: write` under `permissions`. A posting failure, such as a read-only token on a fork PR, produces a warning and preserves the check result. |
-| `check-approvals: true` | Also run `spec17 check-approvals`. Configure Git's `gpg.ssh.allowedSignersFile` outside the checkout. |
+[Set up the GitHub Action](../github-actions/) to show changes in a job summary, post a PR comment or check approvals.
 
 ## Dashboard
 
@@ -168,13 +141,13 @@ To follow references between requirements, switch **Requirements** to **Graph**.
 spec17 can read a [CodeGraph](https://github.com/colbymchenry/codegraph) index to link tests to the code they call and find declarations to review.
 
 - **Overlap** lists declarations cited by multiple requirements. Review the requirements to determine whether they agree.
-- **Uncovered** lists declarations with no detected requirement evidence. Review the code to determine whether it needs a requirement.
+- **Uncovered** lists declarations with no detected links to requirements. Review the code to determine whether it needs a requirement.
 
 If an index is missing, the report and dashboard label these checks as unavailable. The `overlap` and `uncovered` commands and tools, including the corresponding `status` flags, return `no .codegraph index here`. If CodeGraph is installed, run `spec17 doctor --fix` or use **Settings** to create or refresh the index.
 
 ![Potential overlap between requirements](../img/overlap.png)
 
-![Declarations with no detected requirement evidence](../img/uncovered.png)
+![Declarations with no detected links to requirements](../img/uncovered.png)
 
 ## CLI reference
 
@@ -197,7 +170,7 @@ Where the text output names a requirement, it shows the start of its text, endin
 | `spec17 check-approvals` | List rejected or changed requirements and approvals without a verified signature. Exit 1 if any are listed. Requirements with no decision are omitted. |
 | `spec17 history` | List commits on your branch that are absent from the base branch. |
 | `spec17 overlap` | Find declarations cited by multiple requirements. Requires [CodeGraph](#codegraph). |
-| `spec17 uncovered` | Find declarations with no detected requirement evidence. Requires [CodeGraph](#codegraph). |
+| `spec17 uncovered` | Find declarations with no detected links to requirements. Requires [CodeGraph](#codegraph). |
 | `spec17 doctor` | Check project setup. Add `--fix` to create or refresh the CodeGraph index when needed. |
 | `spec17 install`, `spec17 uninstall` | Manage the [agent skill and MCP entries](../agents/). |
 

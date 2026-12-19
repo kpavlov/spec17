@@ -1,6 +1,7 @@
 baseURL = "https://spec17.dev/"
 title = "spec17"
 disableKinds = ["section", "taxonomy", "term", "rss"]
+enableGitInfo = true
 enableRobotsTXT = true # (SITE-24)
 
 [params]

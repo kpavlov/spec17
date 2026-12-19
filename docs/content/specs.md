@@ -2,7 +2,8 @@
 title: Markdown requirements and test tags
 linkTitle: Specs and tests
 weight: 20
-description: Write requirement IDs in Markdown and use them in test tags and source comments.
+seoTitle: Link Markdown requirements to automated tests
+description: Write Markdown requirements with unique IDs, link them to tests and source comments, and configure scanning for Kiro, Spec Kit or OpenSpec.
 ---
 
 ## Link a requirement to a test and code
@@ -24,6 +25,8 @@ def test_greets_by_name():
 In the source code, cite the ID in a comment such as `# (GRT-01)`. Run `spec17 trace GRT-01` to see the requirement, test tag, and source citation together. For a complete project, [try the runnable example](../quickstart/#try-an-example).
 
 ## Tests and citations
+
+See [language and framework examples](../languages/) for test file names, declarations and tags.
 
 - **Test tag.** Put `[ABC-12]` or `[ABC-12, ABC-14]` in the test title, name, or documentation attribute. For example, use Swift's `@Test("[ABC-12] opens the file")`, Rust's `#[doc = "[ABC-12]"]` above `#[test]`, or a Python docstring. A tag in a comment attached to or inside a detected test also links the test to the requirement. spec17 looks in test folders and files named like tests, such as `test_*.py`, `*_test.go`, and `*.test.ts`.
 - **Source citation.** Put the ID on the same line as the language's comment marker, as in `// (ABC-12)` or Svelte's `<!-- (ABC-12) -->`. Parentheses are optional.
@@ -61,7 +64,7 @@ For a requirement marked done, the report adds a verdict based on tagged tests a
 | `ok` | The index shows a link from its tests to application code. |
 | `unchecked` | No usable CodeGraph index is available. |
 
-These results describe the evidence found in the project. spec17 does not run tests or verify that a requirement is met.
+These states reflect tags and citations. Review the assertions and run your tests to check the behavior.
 
 ## Requirement IDs
 
@@ -150,7 +153,17 @@ In `openspec/changes/<name>/specs/`, spec17 uses the change's version of an ID i
 
 ### Kiro and other unnumbered specs
 
-Headings such as Kiro's `### Requirement 1` appear as spec issues because they have no requirement ID. Add an ID using one of the formats above.
+Headings such as Kiro's `### Requirement 1` appear as spec issues because they have no requirement ID. With `"sdd_style": "kiro"`, put the ID in the heading in `.kiro/specs/login/requirements.md`. For example, the following requirement includes its acceptance criteria.
+
+```md
+### REQ-001: Sign in
+
+#### Acceptance Criteria
+
+1. WHEN a user enters valid credentials, the system SHALL open the dashboard.
+```
+
+Run `spec17 trace REQ-001` to check which text and tests the scanner found.
 
 ### Superpowers
 
@@ -192,9 +205,9 @@ A repository that uses Kiro, GitHub Spec Kit or OpenSpec can set `sdd_style` in 
 
 | `sdd_style` | Files read | Requirement lines |
 | --- | --- | --- |
-| `kiro` | `.kiro/specs/*/requirements.md` | Headings: `### REQ-001: Title` or `### Requirement: REQ-001 Title`, with `SHALL`/`shall` or another level in the heading or below it |
-| `speckit` | `specs/*/spec.md`, `.specify/specs/*/spec.md` | List items: `- **FR-001**: System MUST …` |
-| `openspec` | `openspec/specs/*/spec.md`, `openspec/changes/*/specs/*/spec.md` | `### Requirement: ABC-12 name` headings |
+| [`kiro`](../kiro/) | `.kiro/specs/*/requirements.md` | Headings: `### REQ-001: Title` or `### Requirement: REQ-001 Title`, with `SHALL`/`shall` or another level in the heading or below it |
+| [`speckit`](../spec-kit/) | `specs/*/spec.md`, `.specify/specs/*/spec.md` | List items: `- **FR-001**: System MUST …` |
+| [`openspec`](../openspec/) | `openspec/specs/*/spec.md`, `openspec/changes/*/specs/*/spec.md` | `### Requirement: ABC-12 name` headings |
 
 `*` is one folder. The names are case-sensitive. Omit `sdd_style` or set it to `null` for general discovery and parsing. Other values are config errors.
 
@@ -202,7 +215,7 @@ A repository that uses Kiro, GitHub Spec Kit or OpenSpec can set `sdd_style` in 
 - **Spec Kit.** Success criteria such as `SC-001` usually name no level, so they are spec issues unless `default_level` is set. Plans, tasks, research, checklists and templates are not read.
 - **OpenSpec.** A change's requirement replaces the base one and `## REMOVED Requirements` retires it. `openspec/changes/archive/`, proposals, tasks and designs are not read.
 
-**IDs are still required.** Native Kiro and OpenSpec headings carry none, and Spec Kit restarts at `FR-001` in each feature. spec17 reports an unnamed heading or a repeated ID; it does not generate, namespace or rewrite IDs. Give each requirement an ID that is unique in the repository.
+**Use unique IDs across the repository.** Add an ID to unnamed [Kiro](#kiro-and-other-unnumbered-specs) and [OpenSpec](#openspec) headings. If two [Spec Kit](#github-spec-kit) features both use `FR-001`, give them distinct IDs such as `AUTH-FR-001` and `BILLING-FR-001` and update their test tags. spec17 reports missing or repeated IDs.
 
 **Precedence.** With `specs` set, that file or folder (all its Markdown) replaces the preset's files, and the preset's line syntax still applies. A `specs` path that does not exist, or a preset with no matching file, gives no requirements: spec17 never falls back to other Markdown. `.aiignore`, `.spec17ignore` and the symlink rules apply as usual. `default_level`, `priority`, `effort` and `retired_prefixes` work as without a preset.
 
@@ -225,7 +238,7 @@ To use a different format, set `priority` or `effort` in `spec17.json` to an ord
 
 - End a bullet with `(manual)` to mark it for manual verification, or `(later)` or `(deferred)` to defer it.
 - Strike through a bullet, as in `- ~~**ABC-12** MUST …~~`, to retire the ID.
-- Add a check mark (`✅`, `✔`, `☑`, or `✳`) to mark a requirement done. spec17 reports what evidence it found for that mark. See [States](#states).
+- Add a check mark (`✅`, `✔`, `☑`, or `✳`) to mark a requirement done. spec17 shows which tests and code references it found for that ID. See [States](#states).
 
 ## Configuration
 
