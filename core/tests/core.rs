@@ -2471,3 +2471,300 @@ fn a_record_from_the_future_stops_the_next_one() {
     assert!(err.contains("x.json is dated 2999-01-01T00:00:00Z") && err.contains("Nothing was recorded"), "{err}");
     assert_eq!(fs::read_dir(d.join(".spec17/reviews")).unwrap().count(), 1);
 }
+
+/// A writable copy of `test-data/presets/<style>` with `sdd_style` set.
+fn preset(name: &str, style: &str) -> PathBuf {
+    fn copy(from: &Path, to: &Path) {
+        for e in fs::read_dir(from).unwrap().map(Result::unwrap) {
+            let dst = to.join(e.file_name());
+            if e.path().is_dir() { copy(&e.path(), &dst) } else { fs::create_dir_all(to).unwrap(); fs::copy(e.path(), dst).unwrap(); }
+        }
+    }
+    let d = scratch(name);
+    copy(&data(&format!("presets/{style}")), &d);
+    write(&d, "spec17.json", &format!(r#"{{"sdd_style":"{style}"}}"#));
+    d
+}
+
+fn found(d: &Path) -> Vec<String> {
+    let a = Analysis::load(Some(d)).unwrap();
+    let mut v: Vec<String> = a.s.values().filter(|s| s.mark != "ref").map(|s| format!("{} {}", s.id, s.file)).collect();
+    v.sort();
+    v
+}
+
+#[doc = "[SCAN-52]"]
+#[test]
+fn sdd_style_takes_three_names_and_refuses_the_rest() {
+    let d = scratch("style-config");
+    for name in ["kiro", "speckit", "openspec"] {
+        write(&d, "spec17.json", &format!(r#"{{"sdd_style":"{name}","default_level":"may","retired_prefixes":["OLD"]}}"#));
+        let cfg = spec17_core::config::Config::load(&d).unwrap();
+        assert_eq!((cfg.sdd_style.unwrap().name(), cfg.default_level.as_str(), cfg.retired_prefixes.len()), (name, "MAY", 1));
+    }
+    for json in [r#"{}"#, r#"{"sdd_style":null}"#] {
+        write(&d, "spec17.json", json);
+        assert!(spec17_core::config::Config::load(&d).unwrap().sdd_style.is_none());
+    }
+    for bad in [r#""Kiro""#, r#""spec-kit""#, "3", r#"["kiro"]"#] {
+        write(&d, "spec17.json", &format!(r#"{{"sdd_style":{bad}}}"#));
+        let err = spec17_core::config::Config::load(&d).unwrap_err();
+        for part in ["sdd_style", "kiro", "speckit", "openspec"] {
+            assert!(err.contains(part), "{bad}: {err}");
+        }
+        assert!(Analysis::load(Some(&d)).is_err());
+    }
+}
+
+#[doc = "[SCAN-53, SCAN-54, SCAN-56]"]
+#[test]
+fn each_preset_reads_only_its_own_files_and_lines() {
+    let req = ".kiro/specs/login/requirements.md";
+    let d = preset("style-kiro", "kiro");
+    assert_eq!(found(&d), [format!("REQ-001 {req}"), format!("REQ-002 {req}")]);
+    let a = Analysis::load(Some(&d)).unwrap();
+    assert_eq!((a.s["REQ-001"].level.as_str(), a.s["REQ-001"].line), ("SHALL", 5));
+    assert!(a.s["REQ-001"].text.contains("Acceptance Criteria"), "{}", a.s["REQ-001"].text);
+    assert_eq!(a.issues.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(), ["Requirement 1"]);
+    assert_eq!(a.s["ADR-0001"].mark, "ref");
+
+    let (auth, billing) = ("specs/001-auth/spec.md", ".specify/specs/002-billing/spec.md");
+    let d = preset("style-speckit", "speckit");
+    assert_eq!(found(&d), [format!("FR-001 {auth}"), format!("FR-002 {auth}"), format!("FR-101 {billing}"), format!("NFR-001 {auth}")]);
+    let a = Analysis::load(Some(&d)).unwrap();
+    let mut issues: Vec<&str> = a.issues.iter().map(|i| i.id.as_str()).collect();
+    issues.sort();
+    assert_eq!(issues, ["FR-001", "GON-01", "SC-001"]); // repeated ID, missing link, no level
+    assert_eq!(a.s["ADR-0001"].mark, "ref");
+    write(&d, "spec17.json", r#"{"sdd_style":"speckit","default_level":"SHOULD"}"#);
+    assert_eq!(Analysis::load(Some(&d)).unwrap().s["SC-001"].level, "SHOULD");
+
+    let (base, change) = ("openspec/specs/auth/spec.md", "openspec/changes/add-mfa/specs/auth/spec.md");
+    let d = preset("style-openspec", "openspec");
+    assert_eq!(found(&d), [format!("UIX-01 {change}"), format!("UIX-02 {change}")]);
+    let a = Analysis::load(Some(&d)).unwrap();
+    assert_eq!(a.p.retired(), ["UIX-03"]);
+    assert_eq!(a.issues.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(), ["Requirement: Session expiry"]);
+    assert_eq!(a.p.spec_files().iter().filter(|f| f.ends_with("spec.md")).collect::<Vec<_>>(), [change, base]);
+    write(&d, change, "");
+    assert_eq!(Analysis::load(Some(&d)).unwrap().s["UIX-01"].text, "Sign in The system SHALL accept a password."); // the scenario is not part of it
+
+    // one preset never takes another tool's files, and finding nothing is not a reason to look elsewhere
+    write(&d, "spec17.json", r#"{"sdd_style":"kiro"}"#);
+    write(&d, "specs/loose.md", "- **SPX-08** MUST — general bullet.\n");
+    assert_eq!(found(&d), Vec::<String>::new());
+    // without a style the same repo reads as before: look-alikes included
+    write(&d, "spec17.json", "{}");
+    assert!(found(&d).iter().any(|x| x.starts_with("SPX-08 ")) && found(&d).iter().any(|x| x.starts_with("ONO-01 ")), "{:?}", found(&d));
+}
+
+#[doc = "[SCAN-53]"]
+#[test]
+fn explicit_specs_override_the_presets_places_but_not_its_lines() {
+    let d = preset("style-explicit", "speckit");
+    write(&d, "reqs/a.md", "- **EXP-01** MUST — listed. [P2] [M]\n- **EXP-02** level from the default.\n\n### EXP-03 heading MUST not count\n");
+    write(&d, "reqs/sub/b.md", "- **EXP-04** MUST — nested.\n");
+    write(&d, "spec17.json", r#"{"sdd_style":"speckit","specs":"reqs","default_level":"MAY"}"#);
+    assert_eq!(found(&d), ["EXP-01 reqs/a.md", "EXP-02 reqs/a.md", "EXP-04 reqs/sub/b.md"]);
+    let a = Analysis::load(Some(&d)).unwrap();
+    assert_eq!((a.s["EXP-01"].priority.as_deref(), a.s["EXP-01"].effort.as_deref(), a.s["EXP-02"].level.as_str()), (Some("P2"), Some("M"), "MAY"));
+    write(&d, "spec17.json", r#"{"sdd_style":"speckit","specs":"./reqs/sub/b.md"}"#);
+    assert_eq!(found(&d), ["EXP-04 reqs/sub/b.md"]);
+    write(&d, "spec17.json", r#"{"sdd_style":"speckit","specs":"nope"}"#);
+    assert_eq!(found(&d), Vec::<String>::new());
+    // an ADR folder named by `specs` does define
+    write(&d, "spec17.json", r#"{"sdd_style":"speckit","specs":"docs/adr"}"#);
+    assert_eq!(found(&d), ["SPX-07 docs/adr/0001-storage.md"]);
+}
+
+#[doc = "[SCAN-53]"]
+#[test]
+fn a_preset_repo_is_found_from_a_folder_below_it() {
+    let d = preset("style-nested", "openspec");
+    let here = std::env::current_dir().unwrap();
+    // The nested config does not select a style, and `openspec/` has a `specs/` folder of its own.
+    write(&d, "openspec/spec17.json", "{}");
+    std::env::set_current_dir(d.join("openspec")).unwrap();
+    let p = spec17_core::scan::Project::open(None);
+    std::env::set_current_dir(here).unwrap();
+    assert_eq!(p.unwrap().root, d.canonicalize().unwrap());
+    assert_eq!(spec17_core::scan::Project::open(Some(&d.join("openspec"))).unwrap().root, d.join("openspec").canonicalize().unwrap());
+}
+
+#[doc = "[SCAN-53, API-08]"]
+#[test]
+fn polling_lists_the_same_spec_files_as_a_full_open() {
+    for style in ["kiro", "speckit", "openspec"] {
+        let d = preset(&format!("style-poll-{style}"), style);
+        let open = |read| { let p = if read { spec17_core::scan::Project::open(Some(&d)) } else { spec17_core::scan::Project::open_unread(Some(&d)) }; p.unwrap().spec_files().to_vec() };
+        assert_eq!(open(true), open(false), "{style}");
+    }
+}
+
+#[cfg(unix)]
+#[doc = "[SCAN-53, SCAN-10, SCAN-15]"]
+#[test]
+fn preset_places_stay_confined_and_ignored() {
+    let d = scratch("style-confined");
+    let out = scratch("style-confined-out");
+    write(&d, "spec17.json", r#"{"sdd_style":"kiro"}"#);
+    for f in ["in", "hidden", "also"] {
+        write(&d, &format!(".kiro/specs/{f}/requirements.md"), &format!("### {}-01: MUST x\n", f.to_uppercase()));
+    }
+    write(&d, ".aiignore", ".kiro/specs/hidden/\n");
+    write(&d, ".spec17ignore", ".kiro/specs/also/requirements.md\n");
+    write(&out, "requirements.md", "### OUT-01: MUST x\n");
+    std::os::unix::fs::symlink(&out, d.join(".kiro/specs/linked")).unwrap();
+    fs::create_dir_all(d.join(".kiro/specs/file")).unwrap();
+    std::os::unix::fs::symlink(out.join("requirements.md"), d.join(".kiro/specs/file/requirements.md")).unwrap();
+    let ids = || Analysis::load(Some(&d)).unwrap().s.keys().cloned().collect::<Vec<_>>();
+    assert_eq!(ids(), ["IN-01"]);
+    // the whole starting folder linked out of the repo is not walked
+    fs::rename(d.join(".kiro"), out.join("kiro")).unwrap();
+    std::os::unix::fs::symlink(out.join("kiro"), d.join(".kiro")).unwrap();
+    assert!(ids().is_empty(), "{:?}", ids());
+}
+
+#[doc = "[SCAN-55]"]
+#[test]
+fn preset_changes_follow_the_same_places_in_history() {
+    use spec17_core::ChangeOpts;
+    let d = scratch("style-changes");
+    let spec = |f: &str| format!("openspec/specs/{f}/spec.md");
+    let body = |id: &str, t: &str| format!("### Requirement: {id} name\nThe system SHALL {t}.\n");
+    write(&d, "spec17.json", r#"{"sdd_style":"openspec"}"#);
+    write(&d, &spec("edit"), &body("CHG-01", "a"));
+    write(&d, &spec("gone"), &body("CHG-02", "b"));
+    write(&d, &spec("out"), &format!("{}{}", "Background prose.\n".repeat(10), body("CHG-03", "c")));
+    write(&d, &spec("keep"), &body("CHG-04", "d"));
+    write(&d, &spec("pure"), &body("CHG-12", "pure rename"));
+    let filler = "Background prose that keeps the rename recognisable.\n".repeat(6);
+    write(&d, "docs/in.md", &format!("{filler}\n{}\n{}", body("CHG-05", "e"), body("CHG-09", "i"))); // CHG-09 is dropped on the way in
+    write(&d, "docs/unrelated.md", &body("CHG-06", "f"));
+    write(&d, &spec(".draft"), &body("CHG-10", "hidden"));
+    write(&d, &spec("build"), &body("CHG-11", "skipped"));
+    write(&d, "openspec/changes/x/specs/a/spec.md", &body("CHG-07", "g"));
+    let git = |a: &[&str]| assert!(std::process::Command::new("git").args(["-c", "user.name=t", "-c", "user.email=t@t"]).args(a).current_dir(&d).output().unwrap().status.success(), "{a:?}");
+    git(&["init", "-q"]);
+    git(&["add", "."]);
+    git(&["commit", "-qm", "base"]);
+    write(&d, &spec("edit"), &body("CHG-01", "a, edited"));
+    fs::remove_dir_all(d.join("openspec/specs/gone")).unwrap(); // the final file of its folder
+    fs::remove_dir_all(d.join("openspec/changes")).unwrap(); // the last active change
+    fs::remove_file(d.join("docs/unrelated.md")).unwrap();
+    git(&["mv", &spec("out"), "docs/out.md"]); // out of the preset
+    git(&["mv", &spec("pure"), "docs/pure.md"]);
+    write(&d, "docs/out.md", &format!("{}{}", "Background prose.\n".repeat(10), body("CHG-03", "c, edited")));
+    git(&["add", "docs/out.md"]);
+    fs::remove_file(d.join(spec(".draft"))).unwrap();
+    fs::remove_file(d.join(spec("build"))).unwrap();
+    fs::create_dir_all(d.join("openspec/specs/kept")).unwrap();
+    git(&["mv", &spec("keep"), &spec("kept")]); // within it
+    fs::create_dir_all(d.join("openspec/specs/in")).unwrap();
+    git(&["mv", "docs/in.md", &spec("in")]); // into it
+    write(&d, &spec("in"), &format!("{filler}\n{}", body("CHG-05", "e, edited")));
+    git(&["add", &spec("in")]);
+    write(&d, &spec("new"), &body("CHG-08", "h")); // untracked
+    let summary = |o: &ChangeOpts| {
+        let c = Analysis::load(Some(&d)).unwrap().changes(o).unwrap();
+        c.requirements.iter().map(|r| format!("{} {}{}", r.id, r.notes[0].action, if r.deleted { " deleted" } else { "" })).collect::<Vec<_>>()
+    };
+    let expected = ["CHG-01 edited", "CHG-02 removed deleted", "CHG-03 removed deleted", "CHG-05 added", "CHG-07 removed deleted", "CHG-08 added", "CHG-12 removed deleted"];
+    assert_eq!(summary(&ChangeOpts::default()), expected);
+    let c = Analysis::load(Some(&d)).unwrap().changes(&ChangeOpts::default()).unwrap();
+    let side = |id: &str| { let r = c.requirements.iter().find(|r| r.id == id).unwrap(); (r.before.is_some(), r.after.is_some()) };
+    assert_eq!((side("CHG-01"), side("CHG-03"), side("CHG-05")), ((true, true), (true, false), (false, true)));
+    assert!(c.files.iter().any(|f| f.path == "docs/out.md" && f.kind == "spec"));
+    assert!(c.files.iter().all(|f| f.path != "docs/unrelated.md"), "{:?}", c.files);
+    let diff = Analysis::load(Some(&d)).unwrap().file_diff(&spec("in"), &ChangeOpts::default()).unwrap();
+    let hunks: Vec<_> = diff.hunks.iter().flat_map(|h| &h.requirements).map(|r| (r.id.as_str(), r.action.as_str())).collect();
+    assert_eq!(hunks, [("CHG-05", "added")]);
+    let diff = Analysis::load(Some(&d)).unwrap().file_diff("docs/out.md", &ChangeOpts::default()).unwrap();
+    let hunks: Vec<_> = diff.hunks.iter().flat_map(|h| &h.requirements).map(|r| (r.id.as_str(), r.action.as_str())).collect();
+    assert_eq!(hunks, [("CHG-03", "removed")]);
+    let diff = Analysis::load(Some(&d)).unwrap().file_diff("docs/pure.md", &ChangeOpts::default()).unwrap();
+    assert_eq!(diff.hunks.len(), 1);
+    assert_eq!(diff.hunks[0].header, "rename to docs/pure.md");
+    assert_eq!((diff.hunks[0].requirements[0].id.as_str(), diff.hunks[0].requirements[0].action.as_str()), ("CHG-12", "removed"));
+    git(&["add", "-A"]);
+    assert_eq!(summary(&ChangeOpts { staged: true, ..Default::default() }), expected);
+    git(&["commit", "-qm", "work"]);
+    assert_eq!(summary(&ChangeOpts { commit: "HEAD".into(), ..Default::default() }), expected);
+    assert_eq!(summary(&ChangeOpts { reference: "HEAD^".into(), ..Default::default() }), expected);
+}
+
+
+#[doc = "[SCAN-53, SCAN-55]"]
+#[test]
+fn preset_diff_respects_explicit_paths_and_requirement_levels() {
+    use spec17_core::ChangeOpts;
+    let d = scratch("preset-diff-explicit");
+    write(&d, "spec17.json", r#"{"sdd_style":"speckit","specs":"./reqs/a.md"}"#);
+    write(&d, "reqs/a.md", "- **EXP-01** MUST do x.\n- **EXP-02** level-less.\n- **EXP-03** MUST do z.\n");
+    let git = |a: &[&str]| assert!(std::process::Command::new("git").args(["-c", "user.name=t", "-c", "user.email=t@t"]).args(a).current_dir(&d).output().unwrap().status.success(), "{a:?}");
+    git(&["init", "-q"]);
+    git(&["add", "."]);
+    git(&["commit", "-qm", "base"]);
+    write(&d, "reqs/a.md", "- **EXP-01** MUST do y.\n- **EXP-03** level-less now.\n- **EXP-04** level-less.\n");
+    let a = Analysis::load(Some(&d)).unwrap();
+    assert_eq!(a.s.keys().map(String::as_str).collect::<Vec<_>>(), ["EXP-01"]);
+    let changes = a.changes(&ChangeOpts::default()).unwrap();
+    assert_eq!(changes.requirements.iter().map(|r| (r.id.as_str(), r.notes[0].action.as_str())).collect::<Vec<_>>(), [("EXP-01", "edited"), ("EXP-03", "removed")]);
+    let diff = a.file_diff("reqs/a.md", &ChangeOpts::default()).unwrap();
+    let mut notes: Vec<_> = diff.hunks.iter().flat_map(|h| &h.requirements).map(|r| (r.id.as_str(), r.action.as_str())).collect();
+    notes.sort();
+    assert_eq!(notes, [("EXP-01", "edited"), ("EXP-03", "removed")]);
+}
+
+
+#[doc = "[SCAN-54]"]
+#[test]
+fn kiro_subsections_respect_valid_ids_and_levels() {
+    let d = scratch("kiro-subsections");
+    write(&d, "spec17.json", r#"{"sdd_style":"kiro"}"#);
+    write(&d, ".kiro/specs/auth/requirements.md", "### REQ-01: Encoding\n#### UTF-8 compatibility\nThe system SHALL accept Unicode.\n\n### MUST-01: Sign in\n#### Acceptance Criteria\nThe system SHALL accept a password.\n\n### REQ-02: Sign out\nThe system MUST sign out.\n");
+    let a = Analysis::load(Some(&d)).unwrap();
+    assert_eq!(a.s.keys().map(String::as_str).collect::<Vec<_>>(), ["REQ-01", "MUST-01", "REQ-02"]);
+    assert_eq!(a.s["MUST-01"].level, "SHALL");
+    assert!(a.s["REQ-01"].text.contains("accept Unicode"));
+}
+
+#[doc = "[SCAN-55]"]
+#[test]
+fn preset_diff_detects_loss_of_acceptance_from_insertions() {
+    let d = scratch("preset-diff-insert");
+    let file = "openspec/specs/auth/spec.md";
+    write(&d, "spec17.json", r#"{"sdd_style":"openspec"}"#);
+    write(&d, file, "### Requirement: REQ-01 Sign in\nThe system SHALL accept a password.\n\n### Requirement: REQ-02 Sign out\nThe system SHALL sign out.\n");
+    let git = |a: &[&str]| assert!(std::process::Command::new("git").args(["-c", "user.name=t", "-c", "user.email=t@t"]).args(a).current_dir(&d).output().unwrap().status.success(), "{a:?}");
+    git(&["init", "-q"]); git(&["add", "."]); git(&["commit", "-qm", "base"]);
+    write(&d, file, "### Requirement: REQ-01 Sign in\n### Context\nThe system SHALL accept a password.\n\n### Requirement: REQ-02 Sign out\nThe system SHALL sign out.\n");
+    let a = Analysis::load(Some(&d)).unwrap();
+    assert_eq!(a.s.keys().map(String::as_str).collect::<Vec<_>>(), ["REQ-02"]);
+    let c = a.changes(&Default::default()).unwrap();
+    assert_eq!(c.requirements.iter().map(|r| (r.id.as_str(), r.notes[0].action.as_str())).collect::<Vec<_>>(), [("REQ-01", "removed")]);
+    let diff = a.file_diff(file, &Default::default()).unwrap();
+    assert_eq!(diff.hunks.iter().flat_map(|h| &h.requirements).map(|r| (r.id.as_str(), r.action.as_str())).collect::<Vec<_>>(), [("REQ-01", "removed")]);
+}
+
+#[doc = "[SCAN-53, SCAN-55]"]
+#[test]
+fn preset_directory_override_only_recognizes_markdown_descendants() {
+    let d = scratch("preset-directory-file-types");
+    write(&d, "spec17.json", r#"{"sdd_style":"speckit","specs":"reqs"}"#);
+    write(&d, "reqs/a.txt", "- **EXP-01** MUST x.\n");
+    write(&d, "outside.txt", "- **EXP-02** MUST y.\n");
+    write(&d, "reqs/a.md", "- **EXP-03** MUST z.\n");
+    let git = |a: &[&str]| assert!(std::process::Command::new("git").args(["-c", "user.name=t", "-c", "user.email=t@t"]).args(a).current_dir(&d).output().unwrap().status.success(), "{a:?}");
+    git(&["init", "-q"]); git(&["add", "."]); git(&["commit", "-qm", "base"]);
+    git(&["mv", "reqs/a.txt", "a.txt"]); git(&["mv", "outside.txt", "reqs/b.txt"]);
+    let a = Analysis::load(Some(&d)).unwrap();
+    assert_eq!(a.s.keys().map(String::as_str).collect::<Vec<_>>(), ["EXP-03"]);
+    assert!(a.changes(&Default::default()).unwrap().requirements.is_empty());
+    write(&d, "spec17.json", r#"{"sdd_style":"speckit","specs":"a.txt"}"#);
+    assert_eq!(Analysis::load(Some(&d)).unwrap().s.keys().map(String::as_str).collect::<Vec<_>>(), ["EXP-01"]);
+    git(&["add", "."]); git(&["commit", "-qm", "file override"]);
+    fs::remove_file(d.join("a.txt")).unwrap();
+    let c = Analysis::load(Some(&d)).unwrap().changes(&Default::default()).unwrap();
+    assert_eq!(c.requirements.iter().map(|r| (r.id.as_str(), r.notes[0].action.as_str())).collect::<Vec<_>>(), [("EXP-01", "removed")]);
+}

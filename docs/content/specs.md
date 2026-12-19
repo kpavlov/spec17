@@ -73,7 +73,7 @@ Use `MUST`, `SHOULD`, `MAY`, or `SHALL` as the requirement level. Headings and p
 
 ## Requirement styles
 
-You can mix these formats in the same project. spec17 detects spec folders automatically.
+You can mix these formats in the same project. spec17 detects spec folders automatically. To read only one tool's files, see [SDD format presets](#sdd-format-presets).
 
 ### Bullets
 
@@ -180,6 +180,38 @@ A link such as `[ADR-0003](decisions/0003-x.md)` identifies a reference document
 | `See STY-01 for details.` | The line refers to an ID without opening a requirement. |
 | `- **STY-01** is referenced here without a level.` | The bullet lacks a level. If the ID is defined elsewhere, it is a reference to it; otherwise it is a spec issue, unless `default_level` is set in `spec17.json`: then it counts with that level. |
 
+## SDD format presets
+
+A repository that uses Kiro, GitHub Spec Kit or OpenSpec can set `sdd_style` in `spec17.json`. spec17 then reads requirements only from that tool's files and only in that tool's line syntax, so other Markdown that looks like a requirement is not counted. Leave it out to keep the general detection described on this page.
+
+```json
+{
+  "sdd_style": "openspec"
+}
+```
+
+| `sdd_style` | Files read | Requirement lines |
+| --- | --- | --- |
+| `kiro` | `.kiro/specs/*/requirements.md` | Headings: `### REQ-001: Title` or `### Requirement: REQ-001 Title`, with `SHALL`/`shall` or another level in the heading or below it |
+| `speckit` | `specs/*/spec.md`, `.specify/specs/*/spec.md` | List items: `- **FR-001**: System MUST …` |
+| `openspec` | `openspec/specs/*/spec.md`, `openspec/changes/*/specs/*/spec.md` | `### Requirement: ABC-12 name` headings |
+
+`*` is one folder. The names are case-sensitive. Omit `sdd_style` or set it to `null` for general discovery and parsing. Other values are config errors.
+
+- **Kiro.** A heading with no level of its own includes its subsections, such as `#### Acceptance Criteria`. `design.md`, `tasks.md` and bugfix files are not read.
+- **Spec Kit.** Success criteria such as `SC-001` usually name no level, so they are spec issues unless `default_level` is set. Plans, tasks, research, checklists and templates are not read.
+- **OpenSpec.** A change's requirement replaces the base one and `## REMOVED Requirements` retires it. `openspec/changes/archive/`, proposals, tasks and designs are not read.
+
+**IDs are still required.** Native Kiro and OpenSpec headings carry none, and Spec Kit restarts at `FR-001` in each feature. spec17 reports an unnamed heading or a repeated ID; it does not generate, namespace or rewrite IDs. Give each requirement an ID that is unique in the repository.
+
+**Precedence.** With `specs` set, that file or folder (all its Markdown) replaces the preset's files, and the preset's line syntax still applies. A `specs` path that does not exist, or a preset with no matching file, gives no requirements: spec17 never falls back to other Markdown. `.aiignore`, `.spec17ignore` and the symlink rules apply as usual. `default_level`, `priority`, `effort` and `retired_prefixes` work as without a preset.
+
+**Reference documents** are unaffected: links and decision folders still give `ref` items, but a requirement line in a decision folder defines nothing under a preset unless `specs` explicitly includes that folder or file.
+
+**Detection.** `spec17 doctor` (also `spec_doctor` and the dashboard's Settings) reports the tools whose files it finds: a `.kiro/specs/*/requirements.md`; `openspec/config.yaml` or an OpenSpec spec file; `.specify/feature.json`, `.specify/memory/constitution.md` or Spec Kit templates and scripts under `.specify/`. It only suggests a value. Nothing changes what is scanned, or writes `spec17.json`, until you set it.
+
+Sources for the formats: [Kiro feature specs and EARS](https://kiro.dev/docs/specs/feature-specs/) and [Quick Spec](https://kiro.dev/docs/specs/quick-spec/), the [Spec Kit quickstart](https://github.github.com/spec-kit/quickstart) and [spec template](https://github.com/github/spec-kit/blob/main/templates/spec-template.md), and [OpenSpec concepts](https://github.com/Fission-AI/OpenSpec/blob/main/docs/concepts.md).
+
 ## Priority and effort
 
 - **Priority** accepts a `P` followed by digits, as in `[P1]`, `(P2)`, or `(Priority: P1)`.
@@ -210,6 +242,7 @@ spec17 detects the project layout by default. Put `spec17.json` at the project r
 
 | Other field | Use it to |
 | --- | --- |
+| `sdd_style` | Read only Kiro, Spec Kit or OpenSpec requirements: see [SDD format presets](#sdd-format-presets). |
 | `default_level` | Give `MUST`, `SHOULD`, `MAY` or `SHALL` to a requirement line that names no level, when text follows the ID. Unset, such a line is a spec issue. Opt-in: a bullet like `- **FIX-12** fixed a crash` then counts too. Empty or blank counts as unset; any other value is a config error. Only a generic `docs/` and the repo-wide fallback need a line with a real level to be found; a dedicated folder such as `specs/` or `requirements/` is found by its name. Elsewhere, use a requirements file name directly in the repo root or `docs/`, or name the file in `specs`. |
 | `retired_prefixes` | Keep reporting dangling references after retiring an entire ID prefix. |
 | `codegraph` | Set the index path. The default is `.codegraph/codegraph.db`. |

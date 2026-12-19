@@ -1,5 +1,6 @@
 //! `spec17 doctor`: is this repo set up for spec17, and is CodeGraph usable here? `run` only looks and suggests. The one thing that writes is `index`, which runs only when the user asks (`doctor --fix`, the Settings tab buttons, the dashboard's rescan).
 use serde::Serialize;
+use spec17_core::config::SddStyle;
 use spec17_core::{Analysis, codegraph::{Graph, GraphError}, scan::Project};
 use crate::skill::{InstallStatus, McpState, SkillState};
 use std::path::Path;
@@ -81,6 +82,19 @@ fn agent_setup(st: &InstallStatus) -> Vec<Check> {
     out
 }
 
+// (SETUP-18)
+fn sdd_check(set: Option<SddStyle>, found: &[&str]) -> Option<Check> {
+    let list = found.join(", ");
+    let (detail, hint) = match (set, found) {
+        (Some(s), []) => (format!("configured: {}", s.name()), None),
+        (Some(s), _) => (format!("configured: {}; artifacts detected: {list}", s.name()), None),
+        (None, []) => return None,
+        (None, [one]) => (format!("{one} artifacts detected; using general requirement syntax"), Some(format!("to read only its spec files, leave \"specs\" empty and set \"sdd_style\": \"{one}\" in spec17.json"))),
+        (None, _) => (format!("artifacts of several tools detected ({list}); using general requirement syntax"), Some(format!("to read only one tool's spec files, leave \"specs\" empty and set \"sdd_style\" in spec17.json to the one you use: {list}"))),
+    };
+    Some(Check { hint, ..c("sdd style", "info", detail, None) })
+}
+
 // (SETUP-05, SETUP-06)
 pub fn run(root: Option<&Path>, mcp_port: u16) -> Vec<Check> {
     let mut out = vec![];
@@ -92,14 +106,25 @@ pub fn run(root: Option<&Path>, mcp_port: u16) -> Vec<Check> {
     let cfg_file = p.root.join("spec17.json");
     out.push(c("config", "ok", if cfg_file.exists() { "spec17.json".to_string() } else { "no spec17.json: layout detected from the repo".to_string() }, None));
 
+    // (SETUP-18) advice only: what is scanned follows `spec17.json`, never the artifacts found
+    let found: Vec<&str> = p.sdd_candidates().into_iter().map(SddStyle::name).collect();
+    if let Some(k) = sdd_check(p.cfg.sdd_style, &found) {
+        out.push(k);
+    }
+
     match Analysis::load(Some(&p.root)) {
         Ok(a) => {
             let r = a.report();
             // (SETUP-06) no specs is a warning: everything else still works
-            let (level, hint) = if r.requirements + r.refs == 0 { ("warn", Some("no requirements found: write lines like `- **ABC-12** MUST — text` or `- ABC-12: the system MUST …` in specs/01-name.md (folders specs/, spec/, docs/specs/, openspec/specs/) or SPEC.md, or link an ID to a doc (a markdown link whose text is the ID, e.g. to decisions/0003-x.md); set \"specs\" in spec17.json to point at them")) } else { ("ok", None) };
+            let preset = p.cfg.sdd_style.filter(|_| p.cfg.specs.is_empty()).map(|s| s.paths().join(", "));
+            let (level, hint) = if p.cfg.sdd_style.is_some() && r.requirements == 0 {
+                let places = preset.clone().unwrap_or_else(|| p.cfg.specs.clone());
+                ("warn", Some(format!("no requirements found in {places}: the `{}` preset counts only its own requirement lines, and each needs an explicit ID such as ABC-12", p.cfg.sdd_style.map_or("", SddStyle::name))))
+            } else if r.requirements + r.refs == 0 { ("warn", Some("no requirements found: write lines like `- **ABC-12** MUST — text` or `- ABC-12: the system MUST …` in specs/01-name.md (folders specs/, spec/, docs/specs/, openspec/specs/) or SPEC.md, or link an ID to a doc (a markdown link whose text is the ID, e.g. to decisions/0003-x.md); set \"specs\" in spec17.json to point at them".to_string())) } else { ("ok", None) };
             let refs = if r.refs > 0 { format!(", {} reference docs", r.refs) } else { String::new() };
-            let detail = if a.p.spec_files().is_empty() { "no specs found".to_string() } else { format!("{} requirements in {} spec files{refs}; scanned {}", r.requirements, r.spec_files, a.p.spec_paths().join(", ")) };
-            out.push(c("specs", level, detail, hint));
+            let scanned = preset.unwrap_or_else(|| a.p.spec_paths().join(", "));
+            let detail = if a.p.requirement_files().next().is_none() && r.refs == 0 { "no specs found".to_string() } else { format!("{} requirements in {} spec files{refs}; scanned {scanned}", r.requirements, r.spec_files) };
+            out.push(Check { hint, ..c("specs", level, detail, None) });
             if !r.spec_issues.is_empty() {
                 out.push(c("spec issues", "warn", format!("{} (first: {})", r.spec_issues.len(), r.spec_issues[0]), Some("spec17 status --issues")));
             }
@@ -184,6 +209,40 @@ mod tests {
 
     fn level<'a>(cs: &'a [Check], name: &str) -> &'a str {
         cs.iter().find(|k| k.name == name).unwrap_or_else(|| panic!("no check {name}")).level
+    }
+
+    #[doc = "[SETUP-18]"]
+    #[test]
+    fn sdd_artifacts_are_reported_and_suggested_but_never_applied() {
+        let d = std::env::temp_dir().join(format!("spec17-doctor-sdd-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let write = |f: &str, t: &str| {
+            std::fs::create_dir_all(d.join(f).parent().unwrap()).unwrap();
+            std::fs::write(d.join(f), t).unwrap();
+        };
+        let check = || run(Some(&d), 7411).into_iter().find(|k| k.name == "sdd style").map(|k| (k.level, k.detail, k.hint.unwrap_or_default()));
+        write("specs/01-a.md", "- **AAA-01** MUST — one.\n");
+        assert_eq!(check(), None); // a generic specs/ is no sign
+        write("spec17.json", r#"{"specs":"specs"}"#);
+        write(".specify/memory/constitution.md", "x\n");
+        write(".specify/feature.json", "{}");
+        let (level, detail, hint) = check().unwrap();
+        assert_eq!(level, "info");
+        assert!(detail.starts_with("speckit artifacts") && hint.contains(r#""sdd_style": "speckit""#) && hint.contains(r#""specs" empty"#), "{detail} {hint}");
+        assert!(run(Some(&d), 7411).iter().any(|k| k.name == "specs" && k.detail.starts_with("1 requirements"))); // nothing narrowed
+        write("openspec/config.yaml", "schema: x\n");
+        write(".kiro/specs/a/requirements.md", "### Requirement 1\n");
+        let (_, detail, hint) = check().unwrap();
+        assert!(detail.contains("(kiro, openspec, speckit)") && hint.ends_with("kiro, openspec, speckit") && hint.contains(r#""specs" empty"#), "{detail} {hint}");
+        write(".aiignore", ".kiro/\nopenspec/config.yaml\n");
+        assert!(check().unwrap().1.starts_with("speckit artifacts"));
+        write("spec17.json", r#"{"sdd_style":"kiro"}"#);
+        assert_eq!(check().unwrap().1, "configured: kiro; artifacts detected: speckit");
+        let specs = run(Some(&d), 7411).into_iter().find(|k| k.name == "specs").unwrap();
+        assert!(specs.level == "warn" && specs.hint.as_deref().is_some_and(|h| h.contains(".kiro/specs/*/requirements.md") && h.contains("explicit ID")), "{:?}", specs.hint);
+        assert_eq!(std::fs::read_to_string(d.join("spec17.json")).unwrap(), r#"{"sdd_style":"kiro"}"#);
+        write("spec17.json", r#"{"sdd_style":"nope"}"#);
+        assert!(run(Some(&d), 7411).iter().any(|k| k.level == "fail" && k.detail.contains("sdd_style")));
     }
 
     #[doc = "[SETUP-05]"]

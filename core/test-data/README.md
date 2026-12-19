@@ -9,3 +9,4 @@ Small repos, one per spec layout, that `core/tests/core.rs` loads with `Analysis
 - `kiro/`: Kiro requirements, which carry no IDs.
 - `fallback/`: no spec folder, a block requirement in other markdown.
 - `nospecs/`: sources and a test, no markdown at all: spec17 must still open it (SCAN-28).
+- `presets/`: one repo per `sdd_style` (kiro, speckit, openspec) with its native files and look-alikes the preset must skip (`KNO-`, `SPX-`, `ONO-`).

@@ -15,6 +15,18 @@ Also accepted:
 
 A test links to a requirement by tagging its title with `[ABC-12]`. Source comments cite it as `(ABC-12)`.
 
+## SDD presets (`sdd_style`)
+
+| Value | Files | Requirement lines |
+|---|---|---|
+| `kiro` | `.kiro/specs/*/requirements.md` | `### REQ-001: Title` or `### Requirement: REQ-001 Title` headings; the level may be in subsections |
+| `speckit` | `specs/*/spec.md`, `.specify/specs/*/spec.md` | `- **FR-001**: System MUST …` list items |
+| `openspec` | `openspec/specs/*/spec.md`, `openspec/changes/*/specs/*/spec.md` (never `changes/archive/`) | `### Requirement: ABC-12 name` headings, with delta semantics |
+
+A nonempty `specs` replaces the files, not the line syntax. No matching file means no requirements, with no fallback. Requirements need explicit, repo-unique IDs; report unnumbered headings and repeated `FR-001`s to the user instead of renumbering them on your own. Links and decision folders still give reference docs. A requirement line in a decision folder defines nothing under a preset unless `specs` explicitly includes that folder or file. Formats: [Kiro](https://kiro.dev/docs/specs/feature-specs/) ([Quick Spec](https://kiro.dev/docs/specs/quick-spec/)), [Spec Kit](https://github.github.com/spec-kit/quickstart) ([template](https://github.com/github/spec-kit/blob/main/templates/spec-template.md)), [OpenSpec](https://github.com/Fission-AI/OpenSpec/blob/main/docs/concepts.md).
+
+A `sdd style` line in `doctor` is information, not a problem. A suggestion to set `sdd_style` rests on files found, not on how the team works: tell the user what it would narrow and edit `spec17.json` only if they agree. With several tools detected, let them choose.
+
 ## Detected layout
 
 None of this needs configuration in the usual layouts.
@@ -40,6 +52,7 @@ At the repo root, set only the fields that need an override. For example, if Rus
 
 | Field | Value and effect |
 |---|---|
+| `sdd_style` | `kiro`, `speckit` or `openspec` (case-sensitive). Read only that tool's requirement files and line syntax: see below. Omitted or `null` = general discovery and parsing. Set it only when the user asks. |
 | `specs` | String naming a spec folder or one Markdown file, relative to the repo root. A nonempty value replaces spec discovery. |
 | `src`, `tests`, `ext` | Arrays of source folders, test folders and extensions without dots. A nonempty list replaces detection for that field. Include both languages' paths and extensions in a mixed repo. |
 | `profiles` | Language overrides or additions, described below. Unknown profile fields are errors. At the top level, the legacy keys `comment`, `decl`, `assert`, `off`, `case` and `test_files` are rejected; other unrecognized keys are ignored. |

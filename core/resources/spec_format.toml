@@ -39,3 +39,20 @@ line = ['(?:[-*+]|\d+[.)])\s+', '\|\s*']
 block = ['#{1,6}\s+Requirement:\s*', '#{1,6}\s+', '\*\*']
 removed = '^#{1,2}\s+REMOVED\b'
 unnamed = '^#{1,6}\s+Requirement\b'
+
+# (SCAN-54) One table per `sdd_style` of spec17.json: its `line`, `block` and `unnamed` replace the ones above; everything else is shared.
+# `subsections`: a heading block with no level of its own also takes its deeper headings.
+[preset.kiro]
+line = []
+block = ['#{1,6}\s+Requirement:\s*', '#{1,6}\s+']
+unnamed = '^#{1,6}\s+Requirement\b'
+subsections = true
+
+[preset.openspec]
+line = []
+block = ['###\s+Requirement:\s*']
+unnamed = '^###\s+Requirement\b'
+
+[preset.speckit]
+line = ['(?:[-*+]|\d+[.)])\s+']
+block = []
