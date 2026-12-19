@@ -12,7 +12,8 @@ const TAG_OR_ID = new RegExp(String.raw`(<a\b[^>]*>.*?<\/a>|<[^>]+>)|(${ID})`, "
 /** One line of markdown as HTML: code spans, bold, italic, strike, links and requirement-ID links. */
 export function inline(s: string): string {
   const codes: string[] = [];
-  let t = esc(s).replace(/(`+)\s?(.+?)\s?\1(?!`)/g, (_, __, c) => `\u0000${codes.push(c) - 1}\u0000`); // code spans: no further formatting
+  // placeholder: not NUL, which the HTML parser rewrites in the inlined bundle
+  let t = esc(s).replace(/(`+)\s?(.+?)\s?\1(?!`)/g, (_, __, c) => `\uE000${codes.push(c) - 1}\uE000`); // code spans: no further formatting
   t = t
     .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
     .replace(/~~(.+?)~~/g, "<s>$1</s>")
@@ -22,7 +23,7 @@ export function inline(s: string): string {
   t = t.replace(TAG_OR_ID, (m, tag, id) => (tag || NOT_ID.test(id) ? m : `<a class="id" href="/requirements/${id}" data-id="${id}">${id}</a>`));
   // RFC 2119 level, swapped for a LevelPill by levelPills.ts; skips tags so hrefs stay intact
   t = t.replace(/(<[^>]+>)|\b(MUST|SHALL|SHOULD|MAY)\b/g, (m, tag, w) => (tag ? m : `<span class="rfc" data-level="${w}">${w}</span>`));
-  return t.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${codes[+i]}</code>`);
+  return t.replace(/\uE000(\d+)\uE000/g, (_, i) => `<code>${codes[+i]}</code>`);
 }
 
 const cells = (row: string) => row.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
