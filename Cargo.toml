@@ -3,7 +3,7 @@ members = ["core", "server"]
 resolver = "3"
 
 [workspace.package]
-version = "0.12.0"
+version = "0.13.0"
 edition = "2024"
 authors = ["Konstantin Pavlov"]
 repository = "https://github.com/kpavlov/spec17"
@@ -13,6 +13,6 @@ keywords = ["spec-driven", "requirements", "traceability", "mcp", "cli"]
 categories = ["development-tools", "development-tools::testing"]
 
 [profile.release]
-opt-level = "s"
+opt-level = 3
 lto = true
 strip = true
