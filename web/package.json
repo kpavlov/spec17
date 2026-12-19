@@ -20,5 +20,5 @@
     "vite": "^8.4.4",
     "vite-plugin-singlefile": "^2.3.4"
   },
-  "packageManager": "pnpm@12.29.0"
+  "packageManager": "pnpm@12.30.1"
 }
