@@ -115,19 +115,37 @@
     call("trace", { id }).then((r) => { if (n !== traceReq) return; data.trace = r; document.querySelector(".split .preview")?.scrollTo(0, 0); }).catch((e) => { if (n !== traceReq || started !== loadCount()) return; data.trace = null; data.error = e.message; });
   });
 
-  // each selection takes a token (also when the file is already loaded), so a slower earlier response cannot replace it
-  let docReq = 0;
+  // (WEB-89) the spec list, the open document and the open source are asked again after every load; the old content stays until the answer lands
+  let listReq = 0;
   $effect(() => {
     if (!inDocs) return;
-    if (data.specFiles === null) { call("file").then((r) => (data.specFiles = r.data.files)).catch((e) => (data.error = e.message)); return; }
-    const f = data.docFile, n = ++docReq;
-    if (f && f !== untrack(() => data.specLoaded)) call("file", { name: f }).then((r) => { if (n !== docReq) return; data.specLoaded = f; data.specMd = r.data.markdown; document.querySelector(".doc")?.scrollTo(0, 0); }).catch((e) => { if (n === docReq) data.error = e.message; });
+    void data.gen;
+    const n = ++listReq, started = loadCount();
+    call("file").then((r) => { if (n === listReq) data.specFiles = r.data.files; }).catch((e) => { if (n === listReq && started === loadCount()) data.error = e.message; });
+  });
+
+  // each selection takes a token (also when the file is already loaded), so a slower earlier response cannot replace it
+  let docReq = 0;
+  const listed = $derived(data.specFiles !== null);
+  $effect(() => {
+    if (!inDocs || !listed) return;
+    void data.gen;
+    const f = data.docFile, n = ++docReq, started = loadCount();
+    if (!f) { data.specLoaded = data.specMd = ""; return; }
+    call("file", { name: f }).then((r) => {
+      if (n !== docReq) return;
+      const opened = f !== data.specLoaded;
+      data.specLoaded = f;
+      data.specMd = r.data.markdown;
+      if (opened) document.querySelector(".doc")?.scrollTo(0, 0);
+    }).catch((e) => { if (n !== docReq) return; data.specLoaded = data.specMd = ""; if (started === loadCount()) data.error = e.message; });
   });
 
   let srcReq = 0;
   $effect(() => {
-    const path = route.tab === "code" || route.tab === "tests" ? route.path : undefined, n = ++srcReq;
-    if (path && untrack(() => data.code?.path) !== path) call("source", { path }).then((r) => { if (n === srcReq) data.code = r.data; }).catch((e) => { if (n === srcReq) { data.code = null; data.error = e.message; } });
+    const path = route.tab === "code" || route.tab === "tests" ? route.path : undefined, n = ++srcReq, started = loadCount();
+    void data.gen;
+    if (path) call("source", { path }).then((r) => { if (n === srcReq) data.code = r.data; }).catch((e) => { if (n !== srcReq) return; data.code = null; if (started === loadCount()) data.error = e.message; });
   });
 
   // fetched once per load generation, when its tab is open
@@ -156,12 +174,18 @@
     call("changes", scope).then((r) => { if (n === changesReq) data.custom = r.data; }).catch(() => { if (n === changesReq) data.custom = null; });
   });
 
-  // scroll to what the URL points at once it is rendered (the lists scroll their own selection: DataTable)
+  // scroll to what the URL points at once it is rendered (the lists scroll their own selection: DataTable); (WEB-89) once per target, so a refresh of the content leaves the reader where they are
+  let scrolled = "";
   $effect(() => {
     void [data.specMd, data.code, route.id, route.line];
     queueMicrotask(() => {
-      const el = nav.route.tab === "code" ? document.getElementById(`L${nav.route.line}`) : nav.inDocs && nav.route.id ? document.querySelector(`article a[data-id="${nav.route.id}"]`) : null;
-      el?.scrollIntoView({ block: "center" });
+      const { tab, id, line } = nav.route;
+      const target = tab === "code" ? (line ? `L${line}:${data.code?.path}` : "") : nav.inDocs && id ? `${id}:${data.specLoaded}` : "";
+      const el = tab === "code" ? document.getElementById(`L${line}`) : target ? document.querySelector(`article a[data-id="${id}"]`) : null;
+      if (!target) scrolled = "";
+      if (!el || target === scrolled) return;
+      scrolled = target;
+      el.scrollIntoView({ block: "center" });
     });
   });
 
