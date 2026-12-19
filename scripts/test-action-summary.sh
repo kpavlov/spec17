@@ -14,7 +14,7 @@ input=$(jq -n --arg payload "$payload" --arg file "$file" '
    files: [{path: $file, change: "modified"}, {path: "../outside.md", change: "added"}]}
 ')
 summary=$(printf '%s\n' "$input" | jq -ers --arg base "$base" --arg prefix 'sub/' \
-  --arg compare baseline --arg sections changes,problems -f scripts/action-summary.jq)
+  --arg compare baseline --arg sections changes,problems --arg run '' -f scripts/action-summary.jq)
 [[ "$summary" == *'<details open>'* ]]
 [[ "$summary" == *"$base/sub/specs/a%20%5Bb%5D%28c%29%23.md#L7)"* ]]
 [[ "$summary" == *'&#60;script&#62;'* ]]
@@ -25,6 +25,16 @@ summary=$(printf '%s\n' "$input" | jq -ers --arg base "$base" --arg prefix 'sub/
 [[ "$summary" != *'Requirements &amp; specifications'* ]]
 [[ "$summary" != *'evidence'* && "$summary" != *'Evidence'* ]]
 printf 'Summary escaping and repository links passed.\n'
+
+# Comment-tagged IDs are one count line, not findings; long lists link the run's job log.
+run='https://github.com/example/repo/actions/runs/123'
+tagged=$(jq -n '{unimplemented: [], untested: [], unproven: [], built: [], invalid_tests: {}, spec_issues: [],
+  dangling_tests: [], dangling_sources: [], overlaps: [], problems: {}, total_problems: 0, index: false,
+  comment_tagged: [range(30) | {id: "DEM-\(.)", file: "t.py", line: 1}]}, {rows: []}, null' |
+  jq -ers --arg base '' --arg prefix '' --arg compare '' --arg sections problems --arg run "$run" -f scripts/action-summary.jq)
+[[ "$tagged" == *'No problems reported.'* && "$tagged" == *'ℹ️ 30 requirement IDs tagged in test comments'* ]]
+[[ "$tagged" == *"[job log]($run)"* && "$tagged" != *'DEM-'* && "$tagged" != *'<details open>'* ]]
+printf 'Comment-tagged count and job log link passed.\n'
 
 # Exercise posting without credentials or network access.
 temp=$(mktemp -d)

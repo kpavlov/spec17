@@ -54,9 +54,10 @@ else . end
     ($report.spec_issues[] | (split(" ")[0]) as $id | finding("spec_issues"; .; $rows[$id].file; $rows[$id].line)),
     ($report.dangling_tests[] | finding("dangling_citations"; "\(.) · test"; null; null)),
     ($report.dangling_sources[] | finding("dangling_citations"; "\(.) · source"; null; null)),
-    ($report.overlaps[] | finding("specs_to_compare"; (.ids | join(", ")); .file; .line)),
-    ($report.comment_tagged[]? | finding("comment-tagged"; .id; .file; .line))
+    ($report.overlaps[] | finding("specs_to_compare"; (.ids | join(", ")); .file; .line))
   ] as $findings
+| ($report.comment_tagged // [] | length) as $comment_tagged
+| (if $run == "" then "job log" else "[job log](\($run))" end) as $log
 | $report
 | "## spec17 report",
   "",
@@ -70,12 +71,12 @@ else . end
       (if $changes.requirements | length > 0 then
         "| Requirement | Requirement status | Changed in | Location |", "| --- | --- | --- | --- |",
         ($changes.requirements[:25][] | "| \(if .deleted then "🗑️" elif .before == null and .after != null then "➕" else "📝" end) \(.id | md) | \(if .deleted then "—" else .state | state_label end) | \(.changed | join(", ") | md) | \(if .deleted then previous_location(.before.file // .file; .before.line // .line) else location(.file; .line) end) |"),
-        (if $changes.requirements | length > 25 then "", "Showing 25 of \($changes.requirements | length) requirements. See the changes JSON in the job log." else empty end), ""
+        (if $changes.requirements | length > 25 then "", "Showing 25 of \($changes.requirements | length) requirements. See the changes JSON in the \($log)." else empty end), ""
       else empty end),
       (if $changes.files | length > 0 then
         "| Related file | Change |", "| --- | --- |",
         ($changes.files[:25][] | "| \(if .change == "deleted" then previous_location(.path; null) else location(.path; null) end) | \(.change | md) |"),
-        (if $changes.files | length > 25 then "", "Showing 25 of \($changes.files | length) files. See the changes JSON in the job log." else empty end), ""
+        (if $changes.files | length > 25 then "", "Showing 25 of \($changes.files | length) files. See the changes JSON in the \($log)." else empty end), ""
       else empty end),
       "</details>", ""
     end
@@ -118,13 +119,17 @@ else . end
   else empty end),
   (if $findings | length > 0 then
     "", "| Finding | Requirement / details | Location |", "| --- | --- | --- |",
-    ($findings[:25][] | "| \(if .kind == "comment-tagged" then "ℹ️" else problem_icon(.kind) end) \(.kind | gsub("_"; " ")) | \(.label | md) | \(location(.file; .line)) |"),
-    (if $findings | length > 25 then "", "Showing 25 of \($findings | length) entries. See the JSON report in the job log." else empty end)
+    ($findings[:25][] | "| \(problem_icon(.kind)) \(.kind | gsub("_"; " ")) | \(.label | md) | \(location(.file; .line)) |"),
+    (if $findings | length > 25 then "", "Showing 25 of \($findings | length) entries. See the JSON report in the \($log)." else empty end)
   else empty end),
   "",
   "</details>",
   ""
-  end else empty end),
+  end,
+  (if $comment_tagged > 0 then
+    "ℹ️ \($comment_tagged) requirement ID\(if $comment_tagged == 1 then "" else "s" end) tagged in test comments. See the JSON report in the \($log).", ""
+  else empty end)
+  else empty end),
   (if show("problems") and (show("codegraph") | not) and (.index | not) then
     "⚪ CodeGraph test-to-code links were not checked.", ""
   else empty end),
@@ -139,7 +144,7 @@ else . end
      (if .uncovered.files | length > 0 then
        "", "| File | Units | Lines |", "| --- | ---: | ---: |",
        (.uncovered.files[:10][] | "| \(location(.units[0].file; .units[0].lo)) | \(.units | length) | \(.lines) |"),
-       (if .uncovered.files | length > 10 then "", "Showing 10 of \(.uncovered.files | length) files. See the JSON report in the job log." else empty end)
+       (if .uncovered.files | length > 10 then "", "Showing 10 of \(.uncovered.files | length) files. See the JSON report in the \($log)." else empty end)
      else empty end)
    end),
   "",

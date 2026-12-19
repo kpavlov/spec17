@@ -288,21 +288,53 @@ impl Lang {
         self.is_comment(line.trim_start()) || self.annotation.is_match(line)
     }
 
+    /// Lines starting inside a triple-quoted string in an indentation-based profile.
+    fn quoted_lines(&self, lines: &[String]) -> Vec<bool> {
+        if !self.block_indent { return Vec::new(); }
+        let mut triple = None;
+        lines.iter().map(|line| {
+            let inside = triple.is_some();
+            let mut quote = None;
+            let mut chars = line.char_indices();
+            while let Some((i, c)) = chars.next() {
+                if c == '\\' && (quote.is_some() || triple.is_some()) {
+                    chars.next();
+                } else if let Some(q) = quote {
+                    if c == q { quote = None; }
+                } else if let Some(q) = triple {
+                    if line[i..].starts_with(q) {
+                        chars.next();
+                        chars.next();
+                        triple = None;
+                    }
+                } else if self.is_comment(&line[i..]) {
+                    break;
+                } else if c == '"' || c == '\'' {
+                    let fence = if c == '"' { "\"\"\"" } else { "'''" };
+                    if line[i..].starts_with(fence) {
+                        chars.next();
+                        chars.next();
+                        triple = Some(fence);
+                    } else {
+                        quote = Some(c);
+                    }
+                }
+            }
+            inside
+        }).collect()
+    }
+
     // (SCAN-35) The exclusive end of the body that starts on line `at`, looking no further than line `limit`, when the profile describes one; None: use braces.
-    fn block_end_of(&self, ls: &[String], at: usize, limit: usize) -> Option<usize> {
+    fn block_end_of(&self, ls: &[String], quoted: &[bool], at: usize, limit: usize) -> Option<usize> {
         if self.block_indent {
             let decl = ls[at].len() - ls[at].trim_start().len();
             // a signature may wrap: the body starts after the line that closes its parentheses
             let mut open = 0i64;
             let sig = (at..limit).find(|&i| { let code = self.strip.replace_all(&ls[i], " "); open += code.matches('(').count() as i64 - code.matches(')').count() as i64; open <= 0 }).unwrap_or(at);
             // a comment line never ends the body, but the comments and blank lines just before the end lie outside it
-            // nor does a line inside a `"""`/`'''` string, or the one that closes it (shortcut: an odd count of fences flips the state)
-            let mut quoted = false;
             let mut end = (sig + 1..limit).find(|&i| {
-                let inside = quoted;
-                quoted ^= (ls[i].matches("\"\"\"").count() + ls[i].matches("'''").count()) % 2 == 1;
                 let t = ls[i].trim_start();
-                !inside && !t.is_empty() && !self.is_comment(t) && ls[i].len() - t.len() <= decl
+                !quoted[i] && !t.is_empty() && !self.is_comment(t) && ls[i].len() - t.len() <= decl
             }).unwrap_or(limit);
             while end > sig + 1 && { let t = ls[end - 1].trim_start(); t.is_empty() || (self.is_comment(t) && ls[end - 1].len() - t.len() <= decl) } { end -= 1; }
             return Some(end);
@@ -797,11 +829,12 @@ impl Project {
         let lang = self.lang(file);
         let ls = self.lines(file);
         let decls = graph.filter(|g| !lang.call && self.index_holds(g, file)).and_then(|g| g.test_decls_in(file).ok()).unwrap_or_default();
+        let quoted = lang.quoted_lines(&ls);
         // pass 1: where each case starts
         let mut cases: Vec<Case> = ls.iter().enumerate().filter_map(|(m, line)| {
             // a marker inside a string literal (a fixture that writes a test file) or a trailing comment is not a test case
             let opens = lang.case.0.iter().any(|r| r.find_iter(line).any(|f| !lang.inside_literal(line, f.start())));
-            if !opens || lang.is_comment(line.trim_start()) { return None; }
+            if !opens || (lang.block_indent && quoted[m]) || lang.is_comment(line.trim_start()) { return None; }
             let decl = if lang.call { m } else {
                 (m..ls.len()).take_while(|&i| i == m || lang.decl.is_match(&ls[i]) || lang.attaches(&ls[i]))
                     .find(|&i| lang.decl.is_match(&ls[i])).unwrap_or(m)
@@ -820,7 +853,7 @@ impl Project {
             let limit = heads.get(i + 1).copied().filter(|&next| next > c.decl).unwrap_or(ls.len());
             let indexed = decls.iter().filter(|&&(lo, hi)| lo >= c.head as i64 + 1 && lo <= c.decl as i64 + 1 && hi >= c.decl as i64 + 1 && hi <= ls.len() as i64)
                 .min_by_key(|&&(lo, hi)| hi - lo).map(|&(_, hi)| hi as usize);
-            c.end = indexed.or_else(|| lang.block_end_of(&ls, c.decl, limit)).unwrap_or_else(|| c.decl + body(&ls, c.decl + 1, limit - c.decl, lang).len()).min(limit);
+            c.end = indexed.or_else(|| lang.block_end_of(&ls, &quoted, c.decl, limit)).unwrap_or_else(|| c.decl + body(&ls, c.decl + 1, limit - c.decl, lang).len()).min(limit);
         }
         cases
     }
@@ -1116,7 +1149,8 @@ pub fn body<'a>(ls: &'a [String], n: usize, cap: usize, lang: &Lang) -> &'a [Str
             } else if c == '}' && (opened || paren <= base) {
                 depth -= 1;
             }
-            if depth < 0 || (opened && depth == 0) { return &ls[start..start + k + 1]; }
+            // a call marker's body ends with its own call: a closed `{}` before it may be an options object (`test("x", { timeout }, () => {`)
+            if depth < 0 || (opened && depth == 0 && (base == 0 || paren < base)) { return &ls[start..start + k + 1]; }
         }
     }
     &ls[start.min(stop)..stop]
