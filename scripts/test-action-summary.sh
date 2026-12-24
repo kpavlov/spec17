@@ -14,7 +14,7 @@ input=$(jq -n --arg payload "$payload" --arg file "$file" '
    files: [{path: $file, change: "modified"}, {path: "../outside.md", change: "added"}]}
 ')
 summary=$(printf '%s\n' "$input" | jq -ers --arg base "$base" --arg prefix 'sub/' \
-  --arg compare baseline --arg sections changes,problems --arg run '' -f scripts/action-summary.jq)
+  --arg compare baseline --arg sections changes,problems --arg diffs false --arg run '' -f scripts/action-summary.jq)
 [[ "$summary" == *'<details open>'* ]]
 [[ "$summary" == *"$base/sub/specs/a%20%5Bb%5D%28c%29%23.md#L7)"* ]]
 [[ "$summary" == *'&#60;script&#62;'* ]]
@@ -31,10 +31,56 @@ run='https://github.com/example/repo/actions/runs/123'
 tagged=$(jq -n '{unimplemented: [], untested: [], unproven: [], built: [], invalid_tests: {}, spec_issues: [],
   dangling_tests: [], dangling_sources: [], overlaps: [], problems: {}, total_problems: 0, index: false,
   comment_tagged: [range(30) | {id: "DEM-\(.)", file: "t.py", line: 1}]}, {rows: []}, null' |
-  jq -ers --arg base '' --arg prefix '' --arg compare '' --arg sections problems --arg run "$run" -f scripts/action-summary.jq)
+  jq -ers --arg base '' --arg prefix '' --arg compare '' --arg sections problems --arg diffs false --arg run "$run" -f scripts/action-summary.jq)
 [[ "$tagged" == *'No problems reported.'* && "$tagged" == *'ℹ️ 30 requirement IDs tagged in test comments'* ]]
 [[ "$tagged" == *"[job log]($run)"* && "$tagged" != *'DEM-'* && "$tagged" != *'<details open>'* ]]
 printf 'Comment-tagged count and job log link passed.\n'
+
+# (ACTION-09) Requirement diffs: off by default, changed words marked, repository text escaped, total size bounded.
+render_changes() {
+  jq -n "$1" | jq -ers --arg base "$base" --arg prefix '' --arg compare baseline --arg sections changes \
+    --arg diffs "$2" --arg run "$run" -f scripts/action-summary.jq
+}
+report='{unimplemented: [], untested: [], unproven: [], built: [], invalid_tests: {}, spec_issues: [],
+  dangling_tests: [], dangling_sources: [], overlaps: [], problems: {}, total_problems: 0, index: false}, {rows: []}'
+diffs="$report"', {files: [{path: "gone.rs", change: "deleted"}], requirements: [
+  {id: "DEM-01", state: "tested", changed: ["spec", "test"], file: "s.md", line: 3,
+   before: {level: "SHOULD", text: "return 400 for <b>bad</b> input", file: "s.md"},
+   after: {level: "MUST", text: "return 422 for <b>bad</b> input", file: "s.md"},
+   notes: [{role: "spec", action: "edited", file: "s.md", line: 3}, {role: "src", action: "citation removed", file: "gone.rs", line: null}]},
+  {id: "DEM-02", state: "none", changed: ["spec"], file: "s.md", line: 4, before: null, after: {level: "MUST", text: "new one"}, notes: []},
+  {id: "DEM-03", deleted: true, state: "deleted", changed: ["spec"], file: "s.md", line: 0, before: {level: "MUST", text: "old [x](javascript:y)"}, after: null, notes: []},
+  {id: "DEM-04", state: "tested", changed: ["test"], file: "s.md", line: 6, before: null, after: null,
+   notes: [range(12) | {role: "test", action: "changed", file: "t\(.).rs", line: 42}]},
+  {id: "DEM-05", state: "none", changed: ["spec"], file: "s.md", line: 2,
+   before: {level: "SHOULD", text: "same"}, after: {level: "MUST", text: "same"}, notes: []},
+  {id: "DEM-06", deleted: true, state: "deleted", changed: ["spec"], file: "s.md", line: 0,
+   before: {file: "s.md", line: 9, text: "removed"}, after: null,
+   notes: [{role: "spec", action: "removed", file: "s.md", line: null}]}]}'
+off=$(render_changes "$diffs" false)
+[[ "$off" == *'DEM-01'* && "$off" != *'<del>'* && "$off" != *'text unchanged'* ]]
+on=$(render_changes "$diffs" true)
+[[ "$on" == *'<summary>📝 DEM-01 · edited</summary>'* && "$on" == *'- **level:** SHOULD → MUST'* ]]
+[[ "$on" == *'return <del>400</del> <ins>422</ins> for &#60;b&#62;bad&#60;/b&#62; input'* && "$on" != *'<b>'* ]]
+[[ "$on" == *'src citation removed: [gone&#46;rs](https://github.com/example/repo/blob/baseline/gone.rs)'* ]]
+[[ "$on" == *'<summary>➕ DEM-02 · added</summary>'* && "$on" == *'<ins>new one</ins>'* ]]
+[[ "$on" == *'<summary>🗑️ DEM-03 · removed</summary>'* && "$on" == *'<del>old &#91;x&#93;'* && "$on" != *'](javascript:'* ]]
+[[ "$on" == *'<summary>📝 DEM-04 · text unchanged</summary>'* && "$on" == *"test changed: [t0&#46;rs&#58;42]($base/t0.rs#L42)"* && "$on" == *'- and 2 more'* ]]
+[[ "$on" == *'<summary>📝 DEM-05 · edited</summary>'*$'\n\n- **level:** SHOULD → MUST\n- **text:** unchanged'* ]]
+[[ "$on" == *'spec removed: [s&#46;md&#58;9](https://github.com/example/repo/blob/baseline/s.md#L9)'* ]]
+long=$(render_changes "$report"', {files: [], requirements: [range(25) | {id: "DEM-\(.)", state: "none", changed: ["spec"], file: "s.md", line: 1,
+  before: null, after: {level: "MUST", text: ("word. " * 500)}, notes: []}]}' true)
+[[ ${#long} -lt 65536 && "$long" == *'requirements left out to keep the report short. See the changes JSON in the [job log]'* ]]
+printf 'Requirement diffs passed.\n'
+
+# Past the word-pair cutoff the whole text shows as replaced; at the cutoff words are still marked.
+edit() { render_changes "$report"', {files: [], requirements: [{id: "DEM-01", state: "none", changed: ["spec"], file: "s.md", line: 1,
+  before: {text: ("w " * '"$1"' + "old")}, after: {text: ("w " * '"$1"' + "new")}, notes: []}]}' true; }
+[[ $(edit 249) == *'w <del>old</del> <ins>new</ins>'* && $(edit 250) == *'<del>w w '*'w old</del> <ins>w w '* ]]
+
+# The size budget includes the other report sections as well as diff sections.
+large=$(render_changes "$report"', {files: [range(25) | {path: ("path/" * 100), change: "modified"}], requirements: [range(25) | {id: "DEM-\(.)", state: "none", changed: ["spec"], file: ("path/" * 100), line: 1, before: null, after: {text: ("word " * 400)}, notes: []}]}' true)
+[[ ${#large} -lt 65000 && "$large" == *'requirements left out'* ]]
 
 # Exercise posting without credentials or network access.
 temp=$(mktemp -d)
@@ -83,6 +129,9 @@ result=$(bash scripts/comment-pr.sh)
 [[ "$result" == *'Posted or updated'* ]]
 [[ $(cat "$POSTED_BODY") == "$expected_body" ]]
 export LIST_JSON='[]' EXPECT='POST repos/example/repo/issues/42/comments'
+jq -nr '"x" * 66000' > "$SUMMARY_FILE"
+result=$(bash scripts/comment-pr.sh)
+[[ "$result" == *'Posted or updated'* && $(cat "$POSTED_BODY") == *'The report is too long for a PR comment. See the job summary and log.'* ]]
 export REJECT_POST=true
 result=$(bash scripts/comment-pr.sh)
 [[ "$result" == *'HTTP 403'* && "$result" == *'::warning::spec17 could not post'* && "$result" == *'pull-requests: write'* ]]
