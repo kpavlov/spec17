@@ -64,6 +64,12 @@ summary: changes,problems,coverage,codegraph,reviews
 
 File links point to the checked-out commit and line where available. If the comparison is unavailable, check that `fetch-depth: 0` is set on the checkout step.
 
+## Show what changed in each requirement
+
+Set `requirement-diffs: true` alongside `version`. Each changed requirement gets an expandable section with its text before and after, any changed level, priority or status mark, and links to the spec, test and source files whose changes touch it. A requirement touched only in tests or code says **text unchanged**.
+
+The sections need `changes` in `summary` and appear in the job summary and the pull request comment. They do not include code diffs, and a changed file does not prove that the requirement is implemented. On large pull requests, the report says how many requirements it left out.
+
 ## Post a pull request comment
 
 Set `pr-comment: true` alongside `version` and add `pull-requests: write` alongside `contents: read`. The action updates its previous comment on subsequent runs, including when a check fails. If the token is read-only, as on many fork PRs, the action warns and preserves the check result.

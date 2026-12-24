@@ -40,6 +40,66 @@ def state_label:
 def finding($kind; $label; $file; $line):
   {kind: $kind, label: $label, file: $file, line: $line};
 
+def change_icon: if .deleted then "🗑️" elif .before == null and .after != null then "➕" else "📝" end;
+
+# (ACTION-09) Longest common subsequence of words: .[i][j] counts the common words of $x from i and $y from j.
+def lcs($x; $y):
+  ($y | length) as $m
+  | [foreach range(($x | length) - 1; -1; -1) as $i ([range($m + 1) | 0];
+      . as $below
+      | [foreach range($m - 1; -1; -1) as $j (0;
+          if $x[$i] == $y[$j] then $below[$j + 1] + 1 elif $below[$j] > . then $below[$j] else . end)]
+      | reverse + [0])]
+  | reverse + [[range($m + 1) | 0]];
+
+def word_diff($a; $b):
+  ($a | split(" ")) as $x | ($b | split(" ")) as $y | ($x | length) as $n | ($y | length) as $m
+  # shortcut: past 62500 word pairs (250 by 250 words) the whole text shows as replaced, as sections the size budget drops are diffed too; use Myers if requirements ever get that long
+  | if $n * $m > 62500 then {k: "del", t: $a}, {k: "ins", t: $b}
+    else
+      lcs($x; $y) as $common
+      | foreach range($n + $m) as $_ ({i: 0, j: 0};
+          .i as $i | .j as $j
+          | if $i >= $n and $j >= $m then .t = null
+            elif $i < $n and $j < $m and $x[$i] == $y[$j] then {i: ($i + 1), j: ($j + 1), k: "", t: $x[$i]}
+            elif $j >= $m or ($i < $n and $common[$i + 1][$j] >= $common[$i][$j + 1]) then {i: ($i + 1), j: $j, k: "del", t: $x[$i]}
+            else {i: $i, j: ($j + 1), k: "ins", t: $y[$j]} end)
+      | select(.t != null)
+    end;
+
+def word_diff_html($a; $b):
+  reduce word_diff($a; $b) as $w ([]; if length > 0 and .[-1].k == $w.k then .[-1].t += " " + $w.t else . + [$w] end)
+  | map((.t | md) as $t | if .k == "" then $t else "<\(.k)>\($t)</\(.k)>" end) | join(" ");
+
+def requirement_diff($files):
+  def value: if . == true then "checked" elif . == null or . == false or . == "" then "none" else tostring | md end;
+  . as $r
+  | [
+      (if .before != null or .after != null then
+        (["level", "priority", "effort", "mark", "done", "file"][] as $f
+          | select($f != "file" or ($r.before != null and $r.after != null))
+          | ($r.before[$f] | value) as $old | ($r.after[$f] | value) as $new
+          | select($old != $new)
+          | "- **\(if $f == "done" then "check mark" else $f end):** \(if $r.before == null then $new elif $r.after == null then $old else "\($old) → \($new)" end)"),
+        ((.before.text // "") as $old | (.after.text // "") as $new
+          | select($old != $new) | "- **text:** \(word_diff_html($old; $new))")
+      else empty end)
+    ] as $fields
+  | (if .before == null and .after != null then "added"
+     elif .deleted or (.before != null and .after == null) then "removed"
+     elif $fields != [] then "edited"
+     elif (.changed | index("spec")) != null and .before == null then "spec changed"
+     else "text unchanged" end) as $what
+  | [
+      "<details>", "<summary>\(change_icon) \(.id | md) · \($what)</summary>", "",
+      $fields[],
+      (if .before != null and .after != null and .before.text == .after.text then "- **text:** unchanged" else empty end),
+      (.notes[:10][]? | .file as $file
+        | "- \(.role | md) \(.action | md): \(if .role == "spec" and .action == "removed" and $r.before != null then previous_location($r.before.file; $r.before.line) elif any($files[]; .path == $file and .change == "deleted") then previous_location($file; null) else location($file; .line) end)"),
+      (if .notes | length > 10 then "- and \(.notes | length - 10) more" else empty end),
+      "", "</details>", ""
+    ] | join("\n");
+
 if ($sections | split(",") - ["", "changes", "problems", "coverage", "codegraph", "reviews"] | length) > 0 then
   error("unknown summary category: \($sections)")
 else . end
@@ -59,7 +119,8 @@ else . end
 | ($report.comment_tagged // [] | length) as $comment_tagged
 | (if $run == "" then "job log" else "[job log](\($run))" end) as $log
 | $report
-| "## spec17 report",
+| [
+  "## spec17 report",
   "",
   (if show("changes") then
     if $changes == null then "⚪ **Changes unavailable.** Check out the comparison history (`fetch-depth: 0`).", ""
@@ -70,8 +131,11 @@ else . end
       "",
       (if $changes.requirements | length > 0 then
         "| Requirement | Requirement status | Changed in | Location |", "| --- | --- | --- | --- |",
-        ($changes.requirements[:25][] | "| \(if .deleted then "🗑️" elif .before == null and .after != null then "➕" else "📝" end) \(.id | md) | \(if .deleted then "—" else .state | state_label end) | \(.changed | join(", ") | md) | \(if .deleted then previous_location(.before.file // .file; .before.line // .line) else location(.file; .line) end) |"),
-        (if $changes.requirements | length > 25 then "", "Showing 25 of \($changes.requirements | length) requirements. See the changes JSON in the \($log)." else empty end), ""
+        ($changes.requirements[:25][] | "| \(change_icon) \(.id | md) | \(if .deleted then "—" else .state | state_label end) | \(.changed | join(", ") | md) | \(if .deleted then previous_location(.before.file // .file; .before.line // .line) else location(.file; .line) end) |"),
+        (if $changes.requirements | length > 25 then "", "Showing 25 of \($changes.requirements | length) requirements. See the changes JSON in the \($log)." else empty end), "",
+        (if $diffs == "true" then
+          {sections: [$changes.requirements[:25][] | requirement_diff($changes.files)]}
+        else empty end)
       else empty end),
       (if $changes.files | length > 0 then
         "| Related file | Change |", "| --- | --- |",
@@ -171,3 +235,10 @@ else . end
   "_Tagged tests indicate traceability. Run your tests separately to verify behavior._",
   "",
   "[spec17 website](https://spec17.dev/) · [Source repository](https://github.com/kpavlov/spec17)"
+  ] as $output
+| (65000 - ([$output[] | select(type == "string") | length + 1] | add)) as $budget
+| $output[] | if type == "object" then
+    reduce .sections[] as $section ({text: "", left_out: 0};
+      if (.text | length) + ($section | length) + 1 > $budget then .left_out += 1 else .text += $section + "\n" end)
+    | .text, (if .left_out > 0 then "Diffs of \(.left_out) requirements left out to keep the report short. See the changes JSON in the \($log).", "" else empty end)
+  else . end

@@ -20,6 +20,9 @@ inputs:
   summary:
     description: Comma-separated job summary categories (changes, problems, coverage, codegraph, reviews).
     default: changes,problems
+  requirement-diffs:
+    description: Add an expandable section per changed requirement with its text before and after and the files that touch it (needs `changes` in `summary`).
+    default: "false"
   pr-comment:
     description: Post the job summary as a pull request comment (requires pull-requests write permission).
     default: "false"
@@ -35,6 +38,7 @@ runs:
         FAIL_ON: ${{ inputs.fail-on }}
         APPROVALS: ${{ inputs.check-approvals }}
         SUMMARY: ${{ inputs.summary }}
+        DIFFS: ${{ inputs.requirement-diffs }}
         PR_COMMENT: ${{ inputs.pr-comment }}
       run: |
         set -euo pipefail
@@ -132,7 +136,7 @@ runs:
           printf -v markdown '## spec17 report\n\n❌ **spec17 report failed and produced no JSON.** See the %s for the error.\n\n[spec17 website](https://spec17.dev/)' "$log"
           ok=true
         elif markdown=$(printf '%s\n' "$report" "$listing" "$changes" | jq -ers --arg base "$base" --arg prefix "$prefix" --arg run "$run" \
-          --arg compare "$compare" --arg sections "$sections" -f "$GITHUB_ACTION_PATH/scripts/action-summary.jq"); then
+          --arg compare "$compare" --arg sections "$sections" --arg diffs "$DIFFS" -f "$GITHUB_ACTION_PATH/scripts/action-summary.jq"); then
           ok=true
         else
           ok=false

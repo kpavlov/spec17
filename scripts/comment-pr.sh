@@ -25,7 +25,7 @@ id=$(gh api --hostname "$host" --paginate "repos/$repo/issues/$pr/comments" \
   --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" 2>/dev/null | tail -n1 || true)
 method=POST endpoint="repos/$repo/issues/$pr/comments"
 if [[ "$id" =~ ^[0-9]+$ ]]; then method=PATCH endpoint="repos/$repo/issues/comments/$id"; fi
-if result=$({ printf '%s\n' "$marker"; cat "$SUMMARY_FILE"; } | jq -Rs '{body: .}' | gh api --hostname "$host" --method "$method" "$endpoint" --input - --jq '.html_url' 2>&1); then
+if result=$({ printf '%s\n' "$marker"; cat "$SUMMARY_FILE"; } | jq -Rs '{body: (if length > 65536 then "<!-- spec17-report -->\nThe report is too long for a PR comment. See the job summary and log." else . end)}' | gh api --hostname "$host" --method "$method" "$endpoint" --input - --jq '.html_url' 2>&1); then
   printf 'Posted or updated spec17 report summary on PR #%s.\n' "$pr"
 else
   # GitHub's error may include PR-controlled text. Log it with workflow commands disabled.

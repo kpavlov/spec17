@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- GitHub Action input `requirement-diffs`: an expandable section per changed requirement with its text before and after and the files that touch it. Off by default.
+
 ### Changed
 
 - The GitHub Action now fails by default on `unimplemented`, `invalid_tests` and `spec_issues`. Set `fail-on: ""` to only report.
