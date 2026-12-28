@@ -4,7 +4,7 @@
 
 ### Added
 
-- GitHub Action input `requirement-diffs`: an expandable section per changed requirement with its text before and after and the files that touch it. Off by default.
+- GitHub Action input `requirement-diffs`: an expandable section per changed requirement with its text before and after (changed sentences in red and green) and the files that touch it. Off by default.
 
 ### Changed
 
