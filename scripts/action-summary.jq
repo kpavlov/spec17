@@ -42,7 +42,7 @@ def finding($kind; $label; $file; $line):
 
 def change_icon: if .deleted then "🗑️" elif .before == null and .after != null then "➕" else "📝" end;
 
-# (ACTION-09) Longest common subsequence of words: .[i][j] counts the common words of $x from i and $y from j.
+# Longest common subsequence: .[i][j] counts the common items of $x from i and $y from j.
 def lcs($x; $y):
   ($y | length) as $m
   | [foreach range(($x | length) - 1; -1; -1) as $i ([range($m + 1) | 0];
@@ -52,10 +52,10 @@ def lcs($x; $y):
       | reverse + [0])]
   | reverse + [[range($m + 1) | 0]];
 
-def word_diff($a; $b):
-  ($a | split(" ")) as $x | ($b | split(" ")) as $y | ($x | length) as $n | ($y | length) as $m
-  # shortcut: past 62500 word pairs (250 by 250 words) the whole text shows as replaced, as sections the size budget drops are diffed too; use Myers if requirements ever get that long
-  | if $n * $m > 62500 then {k: "del", t: $a}, {k: "ins", t: $b}
+def diff($x; $y):
+  ($x | length) as $n | ($y | length) as $m
+  # shortcut: past 62500 sentence pairs the whole text shows as replaced, as sections the size budget drops are diffed too; use Myers if requirements ever get that long
+  | if $n * $m > 62500 then ($x[] | {k: "del", t: .}), ($y[] | {k: "ins", t: .})
     else
       lcs($x; $y) as $common
       | foreach range($n + $m) as $_ ({i: 0, j: 0};
@@ -67,9 +67,22 @@ def word_diff($a; $b):
       | select(.t != null)
     end;
 
-def word_diff_html($a; $b):
-  reduce word_diff($a; $b) as $w ([]; if length > 0 and .[-1].k == $w.k then .[-1].t += " " + $w.t else . + [$w] end)
-  | map((.t | md) as $t | if .k == "" then $t else "<\(.k)>\($t)</\(.k)>" end) | join(" ");
+# Split the raw text, dropping one space per split: an edit to spacing or invisible characters still counts as a change.
+def sentences: [splits("(?<=[.!?;]) ")];
+
+def wrap:
+  reduce split(" ")[] as $w ([];
+    if length > 0 and (.[-1] | length) + ($w | length) < 100 then .[-1] += " " + $w else . + [$w] end);
+
+# (ACTION-09) GitHub colours only whole lines of a diff fence. (ACTION-07) Every line is prefixed (four spaces for context,
+# past the three a closing fence allows) and the fence outgrows the text's backticks, so the text cannot leave the block.
+def diff_block($a; $b):
+  ("`" * ([(($a, $b) | scan("`+") | length), 2] | max + 1)) as $fence
+  | [
+      "\($fence)diff",
+      (diff($a | sentences; $b | sentences) | ({del: "-   ", ins: "+   "}[.k] // "    ") as $p | .t | gsub("[\\p{Cc}\\p{Cf}]"; " ") | wrap[] | $p + .),
+      $fence
+    ] | join("\n");
 
 def requirement_diff($files):
   def value: if . == true then "checked" elif . == null or . == false or . == "" then "none" else tostring | md end;
@@ -82,7 +95,7 @@ def requirement_diff($files):
           | select($old != $new)
           | "- **\(if $f == "done" then "check mark" else $f end):** \(if $r.before == null then $new elif $r.after == null then $old else "\($old) → \($new)" end)"),
         ((.before.text // "") as $old | (.after.text // "") as $new
-          | select($old != $new) | "- **text:** \(word_diff_html($old; $new))")
+          | select($old != $new) | "- **text:**\n\n\(diff_block($old; $new))\n")
       else empty end)
     ] as $fields
   | (if .before == null and .after != null then "added"
