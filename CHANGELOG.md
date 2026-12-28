@@ -1,9 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.14.0
 
 ### Added
 
+- Rust test targets with `harness = false` in `Cargo.toml` are detected as tests: each file's `fn main` is one test case.
 - GitHub Action input `requirement-diffs`: an expandable section per changed requirement with its text before and after (changed sentences in red and green) and the files that touch it. Off by default.
 
 ### Changed
@@ -13,8 +14,6 @@
 ### Fixed
 
 - Settings offers to update a stdio MCP entry that does not name this repo as its root, instead of showing it as installed.
-- A Rust `fn main` in a macro's parentheses or brackets no longer counts as a harnessless test.
-- MCP subscribers are notified when only a test's `Cargo.toml` changes, also with a CodeGraph index.
 
 ## 0.13.0
 
