@@ -84,7 +84,7 @@ impl Analysis {
         let decls = self.graph.as_ref().filter(|g| self.p.index_holds(g, file)).and_then(|g| g.decls_in(file).ok()).unwrap_or_default();
         let ls = self.p.lines(file);
         let mut tests = vec![];
-        for crate::scan::Case { marker: m, decl: at, head, end } in self.p.test_ranges(file, self.graph.as_ref()) {
+        for crate::scan::Case { marker: m, decl: at, header, body, .. } in self.p.test_ranges(file, self.graph.as_ref()) {
             let line = &ls[m];
             // the declaration is on the marker line or just below an attribute / annotation
             let decl = lang.decl.captures(&ls[at]).and_then(|c| c.get(1)).map(|c| c.as_str().trim_matches('`').to_string());
@@ -92,8 +92,8 @@ impl Analysis {
                 (Some(n), false) => n,
                 _ => QUOTED.captures(line).map_or_else(|| line.trim().to_string(), |c| c[1].to_string()),
             };
-            let ids = ls[head..=at].iter().flat_map(|l| self.p.tagged(l))
-                .chain(ls[at + 1..end].iter().filter_map(|l| lang.comment_of(l)).flat_map(|l| self.p.tagged(l)))
+            let ids = ls[header.clone()].iter().flat_map(|l| self.p.tagged(l))
+                .chain(body.filter(|i| !header.contains(i)).filter_map(|i| lang.comment_of(&ls[i])).flat_map(|l| self.p.tagged(l)))
                 .collect::<BTreeSet<_>>().into_iter().collect();
             let qualified = decls.iter().filter(|(lo, hi, _)| *lo <= at as i64 + 1 && at as i64 + 1 <= *hi).min_by_key(|(lo, hi, _)| hi - lo).map(|d| d.2.clone()).unwrap_or_default();
             tests.push(TestCase { name, qualified, line: m + 1, ids });

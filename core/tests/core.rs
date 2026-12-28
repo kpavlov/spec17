@@ -2768,3 +2768,57 @@ fn preset_directory_override_only_recognizes_markdown_descendants() {
     let c = Analysis::load(Some(&d)).unwrap().changes(&Default::default()).unwrap();
     assert_eq!(c.requirements.iter().map(|r| (r.id.as_str(), r.notes[0].action.as_str())).collect::<Vec<_>>(), [("EXP-01", "removed")]);
 }
+
+#[doc = "[SCAN-57]"]
+#[test]
+fn a_target_without_a_harness_is_one_test() {
+    let d = scratch("no-harness");
+    write(&d, "spec17.json", r#"{"tests":["crate/tests"],"ext":["rs"]}"#);
+    write(&d, "SPEC.md", "- DEM-01 MUST — a.\n");
+    let body = "/*\n/* nested */\nfn main() {}\n*/\nconst TEXT: &[u8] = br#\"\"\nfn main() {}\n\"#;\n#[ignore]\nfn helper() {\n    assert!(true);\n}\nfn main() {\n    // [DEM\x2D01]\n    helper();\n}\n";
+    for (file, path) in [
+        ("crate/tests/ext.rs", ""),
+        ("crate/tests/ext/main.rs", ""),
+        ("crate/tests/custom.rs", "path = \"tests/./custom.rs\"\n"),
+    ] {
+        write(&d, "crate/Cargo.toml", &format!("[[test]]\nname = \"ext\"\nharness = false\n{path}"));
+        write(&d, file, body);
+        let a = Analysis::load(Some(&d)).unwrap();
+        let report = a.report();
+        assert!(report.invalid_tests["comment-only"].is_empty(), "{file}");
+        assert!(report.invalid_tests["no-assert"].is_empty(), "{file}");
+        assert!(report.invalid_tests["disabled"].is_empty(), "{file}");
+        let cases = &a.tests_view().modules[0].files[0].tests;
+        assert_eq!(cases.len(), 1);
+        assert_eq!((cases[0].name.as_str(), cases[0].line), ("main", 12));
+        assert_eq!(cases[0].ids, ["DEM-01"]);
+        fs::remove_file(d.join(file)).unwrap();
+    }
+
+    // A comment or string that looks like main cannot make the file a test.
+    write(&d, "crate/Cargo.toml", "[[test]]\nname = \"ext\"\nharness = false\n");
+    write(&d, "crate/tests/ext.rs", "/*\nfn main() {}\n*/\nconst TEXT: &str = \"\nfn main() {}\n\";\n// [DEM\x2D01]\n");
+    let a = Analysis::load(Some(&d)).unwrap();
+    assert!(a.tests_view().modules.is_empty());
+    assert_eq!(a.report().invalid_tests["comment-only"].len(), 1);
+
+    write(&d, "crate/tests/ext.rs", body);
+    write(&d, "crate/Cargo.toml", "[[test]]\nname = \"ext\"\n");
+    assert_eq!(Analysis::load(Some(&d)).unwrap().report().invalid_tests["comment-only"].len(), 1);
+}
+
+#[cfg(unix)]
+#[doc = "[SCAN-57]"]
+#[test]
+fn a_manifest_symlink_cannot_enable_a_test_from_outside_the_repo() {
+    let d = scratch("no-harness-symlink");
+    let outside = scratch("no-harness-outside");
+    write(&d, "spec17.json", r#"{"tests":["tests"],"ext":["rs"]}"#);
+    write(&d, "SPEC.md", "- DEM-01 MUST — a.\n");
+    write(&d, "tests/ext.rs", "// [DEM\x2D01]\nfn main() { assert!(true); }\n");
+    write(&outside, "Cargo.toml", "[[test]]\nname = \"ext\"\nharness = false\n");
+    std::os::unix::fs::symlink(outside.join("Cargo.toml"), d.join("Cargo.toml")).unwrap();
+    let a = Analysis::load(Some(&d)).unwrap();
+    assert!(a.tests_view().modules.is_empty());
+    assert_eq!(a.report().invalid_tests["comment-only"].len(), 1);
+}

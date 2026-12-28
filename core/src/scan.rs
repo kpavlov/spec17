@@ -7,7 +7,7 @@ use regex::Regex;
 use std::sync::LazyLock;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
-use std::{cell::{OnceCell, RefCell}, collections::HashMap, path::{Path, PathBuf}, process::Command, rc::Rc};
+use std::{cell::{OnceCell, RefCell}, collections::{HashMap, HashSet}, ops::Range, path::{Path, PathBuf}, process::Command, rc::Rc};
 
 /// An identifier of 4+ characters: what the tests of a requirement name.
 pub static WORD: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| Regex::new(r"(?-u:\b)[A-Za-z_]\w{3,}(?-u:\b)").unwrap());
@@ -245,16 +245,17 @@ impl std::fmt::Display for Issue {
 pub type Refs = HashMap<String, Vec<Ref>>;
 
 /// One detected test case, as 0-based line numbers (SCAN-35).
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(crate) struct Case {
     /// The line that opens the case (`@Test`, `it "..." do`).
     pub marker: usize,
     /// The declaration the marker attaches to: the marker itself, or the first declaration below it.
     pub decl: usize,
-    /// The first line of the comments and annotations attached above the marker.
-    pub head: usize,
-    /// One past the last line of the body.
-    pub end: usize,
+    /// Attached comments and annotations, through the declaration line.
+    pub header: Range<usize>,
+    /// Lines that can carry tags and assertions for this case.
+    pub body: Range<usize>,
+    pub disabled: bool,
 }
 
 /// How the files of one ecosystem read: line-comment markers, the declaration, assertion and switched-off regexes, which paths
@@ -487,6 +488,7 @@ pub struct Project {
     cache: RefCell<HashMap<String, (Rc<Vec<String>>, String)>>,
     /// Repo-relative files under a folder, walked once per folder.
     walked: RefCell<HashMap<String, Rc<Vec<String>>>>,
+    cargo_tests: RefCell<HashMap<PathBuf, HashSet<PathBuf>>>,
     /// The index as `open` found it, for `Analysis::load` to take instead of opening it again.
     graph: Option<Result<Option<Graph>, GraphError>>,
     /// The file lists, walked once.
@@ -604,7 +606,7 @@ impl Project {
         let langs = profiles.iter().map(|_| OnceCell::new()).collect();
         let none = Lang::new(&detect::Profile::unknown(""), false)?;
         let line = line_rules(cfg.sdd_style);
-        Ok(Project { line, root, cfg, rx, profiles, priority, effort, main, langs, none, tests_by_path, allow, spec_paths, doc_dirs, files, ignore, cache: RefCell::default(), walked: RefCell::default(), graph: Some(graph), tests: OnceCell::new(), srcs: OnceCell::new(), specs: OnceCell::new(), gone: OnceCell::new() })
+        Ok(Project { line, root, cfg, rx, profiles, priority, effort, main, langs, none, tests_by_path, allow, spec_paths, doc_dirs, files, ignore, cache: RefCell::default(), walked: RefCell::default(), cargo_tests: RefCell::default(), graph: Some(graph), tests: OnceCell::new(), srcs: OnceCell::new(), specs: OnceCell::new(), gone: OnceCell::new() })
     }
 
     /// The CodeGraph index `open` already looked at (opened again if it was taken before).
@@ -920,6 +922,12 @@ impl Project {
     pub(crate) fn test_ranges(&self, file: &str, graph: Option<&Graph>) -> Vec<Case> {
         let lang = self.lang(file);
         let ls = self.lines(file);
+        // (SCAN-57) Cargo runs the program directly, so #[ignore] has no effect.
+        if self.harnessless(file) {
+            return detect::rust_main(&ls)
+                .map(|m| Case { marker: m, decl: m, header: m..m + 1, body: 0..ls.len(), disabled: false })
+                .into_iter().collect();
+        }
         let decls = graph.filter(|g| !lang.call && self.index_holds(g, file)).and_then(|g| g.test_decls_in(file).ok()).unwrap_or_default();
         let quoted = lang.quoted_lines(&ls);
         // pass 1: where each case starts
@@ -934,20 +942,35 @@ impl Project {
             let indent = line.len() - line.trim_start().len();
             // a declaration above (`@Test func a() {}`) is the previous test, not this one's header
             let leading = ls[..m].iter().rev().take_while(|l| l.len() - l.trim_start().len() == indent && lang.attaches(l) && !lang.decl.is_match(l)).count();
-            Some(Case { marker: m, decl, head: m - leading, end: ls.len() })
+            let header = m - leading..decl + 1;
+            let disabled = ls[header.clone()].iter().any(|line| lang.off.is_match(line));
+            Some(Case { marker: m, decl, header, body: decl..ls.len(), disabled })
         }).collect();
         // markers that lead to one declaration (`@Test` above `func testX`) are one case
         cases.dedup_by_key(|c| c.decl);
         // pass 2: where each body ends. The search stops at the next case's header, which would cut the body there anyway,
         // so a body that never balances costs its own length and not the rest of the file's.
-        let heads: Vec<usize> = cases.iter().map(|c| c.head).collect();
+        let heads: Vec<usize> = cases.iter().map(|c| c.header.start).collect();
         for (i, c) in cases.iter_mut().enumerate() {
             let limit = heads.get(i + 1).copied().filter(|&next| next > c.decl).unwrap_or(ls.len());
-            let indexed = decls.iter().filter(|&&(lo, hi)| lo >= c.head as i64 + 1 && lo <= c.decl as i64 + 1 && hi >= c.decl as i64 + 1 && hi <= ls.len() as i64)
+            let indexed = decls.iter().filter(|&&(lo, hi)| lo >= c.header.start as i64 + 1 && lo <= c.decl as i64 + 1 && hi >= c.decl as i64 + 1 && hi <= ls.len() as i64)
                 .min_by_key(|&&(lo, hi)| hi - lo).map(|&(_, hi)| hi as usize);
-            c.end = indexed.or_else(|| lang.block_end_of(&ls, &quoted, c.decl, limit)).unwrap_or_else(|| c.decl + body(&ls, c.decl + 1, limit - c.decl, lang).len()).min(limit);
+            c.body.end = indexed.or_else(|| lang.block_end_of(&ls, &quoted, c.decl, limit)).unwrap_or_else(|| c.decl + body(&ls, c.decl + 1, limit - c.decl, lang).len()).min(limit);
         }
         cases
+    }
+
+    /// Whether the nearest `Cargo.toml` declares `file` as a test target with `harness = false`.
+    fn harnessless(&self, file: &str) -> bool {
+        let file = Path::new(file);
+        if file.extension().and_then(|ext| ext.to_str()) != Some("rs") { return false; }
+        let Some(manifest) = detect::cargo_manifest(&self.root, file) else { return false };
+        let mut cache = self.cargo_tests.borrow_mut();
+        cache.entry(manifest).or_insert_with_key(|manifest| {
+            let rel = detect::slash(&manifest.to_string_lossy());
+            if self.ignored(&rel) || !self.confined(&rel) { return HashSet::new(); }
+            detect::harnessless_targets(manifest, &self.lines(&rel).join("\n"))
+        }).contains(file)
     }
 
     // (SCAN-02)
@@ -1081,19 +1104,19 @@ impl Project {
         let (ls, lang) = (self.lines(&r.file), self.lang(&r.file));
         let comment = lang.is_comment(&r.text);
         let start = r.line - 1;
-        let case = cases.iter().copied().filter(|c| c.head <= start && start < c.end).last();
+        let case = cases.iter().rfind(|c| c.header.contains(&start) || c.body.contains(&start));
         match kind {
             "comment-only" => comment && case.is_none(),
             "comment-tagged" => comment && case.is_some(),
             "disabled" => {
                 if let Some(c) = case {
-                    ls[c.head..=c.decl].iter().any(|x| lang.off.is_match(x))
+                    c.disabled
                 } else {
                     !comment && ls.iter().skip(start).take(4).take_while(|x| !lang.decl.is_match(x)).any(|x| lang.off.is_match(x))
                 }
             }
             _ => if let Some(c) = case {
-                !ls[c.decl..c.end].iter().any(|x| lang.assert.is_match(x))
+                !ls[c.body.clone()].iter().any(|x| lang.assert.is_match(x))
             } else {
                 !comment && !body(&ls, r.line, 200, lang).iter().any(|x| lang.assert.is_match(x))
             },

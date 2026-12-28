@@ -177,6 +177,77 @@ fn inside(p: &Path, allow: &[PathBuf]) -> bool {
     p.canonicalize().is_ok_and(|c| allow.iter().any(|a| c.starts_with(a)))
 }
 
+/// The nearest Cargo manifest owns the test target.
+pub(crate) fn cargo_manifest(root: &Path, file: &Path) -> Option<PathBuf> {
+    file.ancestors().skip(1).map(|dir| dir.join("Cargo.toml"))
+        .find(|manifest| root.join(manifest).is_file())
+}
+
+pub(crate) fn harnessless_targets(manifest: &Path, text: &str) -> std::collections::HashSet<PathBuf> {
+    let Ok(toml) = toml::from_str::<toml::Table>(text) else { return Default::default() };
+    let dir = manifest.parent().unwrap_or(Path::new(""));
+    let mut targets = std::collections::HashSet::new();
+    for test in toml.get("test").and_then(toml::Value::as_array).into_iter().flatten() {
+        if test.get("harness").and_then(toml::Value::as_bool) != Some(false) { continue; }
+        if let Some(path) = test.get("path").and_then(toml::Value::as_str) {
+            targets.insert(dir.join(path));
+        } else if let Some(name) = test.get("name").and_then(toml::Value::as_str) {
+            targets.insert(dir.join("tests").join(format!("{name}.rs")));
+            targets.insert(dir.join("tests").join(name).join("main.rs"));
+        }
+    }
+    targets
+}
+
+/// Find a crate-level main while skipping Rust comments and literals.
+// shortcut: the declaration must put fn and main on one line, use a Rust parser for split declarations or macro expansion.
+pub(crate) fn rust_main(lines: &[String]) -> Option<usize> {
+    static CODE: LazyLock<Regex> = LazyLock::new(|| Regex::new(
+        r####"//|/\*|\b(?:br|cr|r)#*"|"|'(?:\\.|[^'\\])'|[{}]|\bfn\s+main\b"####,
+    ).unwrap());
+    static COMMENT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"/\*|\*/").unwrap());
+    static STRING_END: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"^(?:\\.|[^"\\])*""#).unwrap());
+
+    let (mut comments, mut braces): (usize, usize) = (0, 0);
+    // An empty delimiter represents a cooked string, which has backslash escapes.
+    let mut string_end: Option<String> = None;
+    for (i, line) in lines.iter().enumerate() {
+        let mut rest = line.as_str();
+        while !rest.is_empty() {
+            if let Some(delimiter) = &string_end {
+                let end = if delimiter.is_empty() {
+                    STRING_END.find(rest).map(|m| m.end())
+                } else {
+                    rest.find(delimiter).map(|at| at + delimiter.len())
+                };
+                let Some(end) = end else { break };
+                rest = &rest[end..];
+                string_end = None;
+                continue;
+            }
+
+            let tokens = if comments > 0 { &*COMMENT } else { &*CODE };
+            let Some(token) = tokens.find(rest) else { break };
+            rest = &rest[token.end()..];
+            match token.as_str() {
+                "//" => break,
+                "/*" => comments += 1,
+                "*/" => comments -= 1,
+                "{" => braces += 1,
+                "}" => braces = braces.saturating_sub(1),
+                "\"" => string_end = Some(String::new()),
+                raw if raw.ends_with('"') => {
+                    let hashes = raw.trim_start_matches(['b', 'c', 'r']).trim_end_matches('"');
+                    string_end = Some(format!("\"{hashes}"));
+                }
+                decl if braces == 0 && decl.starts_with("fn") => return Some(i),
+                _ => {}
+            }
+        }
+    }
+    None
+}
+
 /// Whether a path from `spec17.json` stays in the repo (or `ALLOWED_PATHS`). One that does not exist yet only has to be a plain
 /// relative path, so `doctor` can still say "not found".
 pub fn confined(root: &Path, rel: &str, allow: &[PathBuf]) -> bool {

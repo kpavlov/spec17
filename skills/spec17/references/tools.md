@@ -35,7 +35,7 @@ CLI flags use hyphens (`ignore_whitespace=true` → `--ignore-whitespace`, `incl
 
 CLI without a server: `spec17 [--root DIR] [--json] report|status|trace|changes|diff|history|overlap|uncovered`. The default output is text. Add `--json` for structured data.
 
-Resources: `spec17://modules` gives the module structure (nearest build manifest; with a CodeGraph index also symbols per kind and module dependencies). `spec17://tests` gives the detected test cases per module and file, each with its `[ID]` tags. Tests are detected by marker (`#[test]`, `@Test`, `def test_`, `it(` …), not run: a listed test does not say it passes.
+Resources: `spec17://modules` gives the module structure (nearest build manifest; with a CodeGraph index also symbols per kind and module dependencies). `spec17://tests` gives the detected test cases per module and file, each with its `[ID]` tags. Spec17 detects markers such as `#[test]`, `@Test`, `def test_`, and `it(`. A Rust target declared with `harness = false` in `Cargo.toml` is listed as one case at its crate-level `fn main`, with evidence from its target file. A listed test does not say it passes.
 
 ### Reading a complete result
 
