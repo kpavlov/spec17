@@ -86,6 +86,33 @@ fn greets_by_name() {
 }
 ```
 
+#### Cargo targets with `harness = false`
+
+Declare the target in the nearest `Cargo.toml` under `[[test]]`.
+
+```toml
+[[test]]
+name = "greeter"
+harness = false
+```
+
+`tests/greeter.rs`
+
+```rust
+fn main() {
+    greets_by_name();
+}
+
+fn greets_by_name() {
+    // [GRT-01]
+    assert_eq!(greet("Ada"), "Hello, Ada!");
+}
+```
+
+Spec17 lists one case at the file's crate-level `fn main`. It looks for tags and assertions throughout that file, including helpers defined there. The report lists comment tags as `comment-tagged` for review. Run `cargo test --test greeter` to execute the target.
+
+Spec17 matches an explicit `path`, or looks for `tests/<name>.rs` and `tests/<name>/main.rs` when `path` is omitted. If you use custom test roots, include the target file in a scanned folder. Keep `fn` and `main` on the same line. Discovery does not expand macros or follow helpers into other files.
+
 ### Swift · Swift Testing
 
 `tests/GreeterTests.swift`
