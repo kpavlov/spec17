@@ -203,12 +203,13 @@ pub(crate) fn harnessless_targets(manifest: &Path, text: &str) -> std::collectio
 // shortcut: the declaration must put fn and main on one line, use a Rust parser for split declarations or macro expansion.
 pub(crate) fn rust_main(lines: &[String]) -> Option<usize> {
     static CODE: LazyLock<Regex> = LazyLock::new(|| Regex::new(
-        r####"//|/\*|\b(?:br|cr|r)#*"|"|'(?:\\.|[^'\\])'|[{}]|\bfn\s+main\b"####,
+        r####"//|/\*|\b(?:br|cr|r)#*"|"|'(?:\\.|[^'\\])'|[{}()\[\]]|\bfn\s+main\b"####,
     ).unwrap());
     static COMMENT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"/\*|\*/").unwrap());
     static STRING_END: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"^(?:\\.|[^"\\])*""#).unwrap());
 
-    let (mut comments, mut braces): (usize, usize) = (0, 0);
+    // `depth` counts open braces, parentheses and brackets: a `main` inside any (a macro's input) is not at crate level.
+    let (mut comments, mut depth): (usize, usize) = (0, 0);
     // An empty delimiter represents a cooked string, which has backslash escapes.
     let mut string_end: Option<String> = None;
     for (i, line) in lines.iter().enumerate() {
@@ -233,14 +234,14 @@ pub(crate) fn rust_main(lines: &[String]) -> Option<usize> {
                 "//" => break,
                 "/*" => comments += 1,
                 "*/" => comments -= 1,
-                "{" => braces += 1,
-                "}" => braces = braces.saturating_sub(1),
+                "{" | "(" | "[" => depth += 1,
+                "}" | ")" | "]" => depth = depth.saturating_sub(1),
                 "\"" => string_end = Some(String::new()),
                 raw if raw.ends_with('"') => {
                     let hashes = raw.trim_start_matches(['b', 'c', 'r']).trim_end_matches('"');
                     string_end = Some(format!("\"{hashes}"));
                 }
-                decl if braces == 0 && decl.starts_with("fn") => return Some(i),
+                decl if depth == 0 && decl.starts_with("fn") => return Some(i),
                 _ => {}
             }
         }

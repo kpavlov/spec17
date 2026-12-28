@@ -10,6 +10,12 @@
 
 - The GitHub Action now fails by default on `unimplemented`, `invalid_tests` and `spec_issues`. Set `fail-on: ""` to only report.
 
+### Fixed
+
+- Settings offers to update a stdio MCP entry that does not name this repo as its root, instead of showing it as installed.
+- A Rust `fn main` in a macro's parentheses or brackets no longer counts as a harnessless test.
+- MCP subscribers are notified when only a test's `Cargo.toml` changes, also with a CodeGraph index.
+
 ## 0.13.0
 
 ### Added

@@ -609,13 +609,17 @@ mod tests {
         assert_ne!(ops::stamp(Some(&top.join("sub"))), before);
     }
 
+    /// Shared and written once: a rewrite empties the files for a moment, and a test running beside it would read no requirements.
     fn repo() -> PathBuf {
-        let d = std::env::temp_dir().join(format!("spec17-srv-{}", std::process::id()));
-        std::fs::create_dir_all(d.join("specs")).unwrap();
-        std::fs::write(d.join("specs/01-a.md"), "- **AAA-01** MUST — one.\n- **AAA-02** MUST — two.\n").unwrap();
-        std::fs::create_dir_all(d.join("RunSolo/RunSolo")).unwrap();
-        std::fs::write(d.join("RunSolo/RunSolo/A.swift"), "struct A {}\n").unwrap();
-        d
+        static REPO: std::sync::LazyLock<PathBuf> = std::sync::LazyLock::new(|| {
+            let d = std::env::temp_dir().join(format!("spec17-srv-{}", std::process::id()));
+            std::fs::create_dir_all(d.join("specs")).unwrap();
+            std::fs::write(d.join("specs/01-a.md"), "- **AAA-01** MUST — one.\n- **AAA-02** MUST — two.\n").unwrap();
+            std::fs::create_dir_all(d.join("RunSolo/RunSolo")).unwrap();
+            std::fs::write(d.join("RunSolo/RunSolo/A.swift"), "struct A {}\n").unwrap();
+            d
+        });
+        REPO.clone()
     }
 
     #[doc = "[WEB-66]"]

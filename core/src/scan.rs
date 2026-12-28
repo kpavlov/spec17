@@ -962,15 +962,27 @@ impl Project {
 
     /// Whether the nearest `Cargo.toml` declares `file` as a test target with `harness = false`.
     fn harnessless(&self, file: &str) -> bool {
-        let file = Path::new(file);
-        if file.extension().and_then(|ext| ext.to_str()) != Some("rs") { return false; }
-        let Some(manifest) = detect::cargo_manifest(&self.root, file) else { return false };
+        let Some(manifest) = self.cargo_manifest(file) else { return false };
         let mut cache = self.cargo_tests.borrow_mut();
         cache.entry(manifest).or_insert_with_key(|manifest| {
             let rel = detect::slash(&manifest.to_string_lossy());
-            if self.ignored(&rel) || !self.confined(&rel) { return HashSet::new(); }
             detect::harnessless_targets(manifest, &self.lines(&rel).join("\n"))
-        }).contains(file)
+        }).contains(Path::new(file))
+    }
+
+    /// The nearest `Cargo.toml` of a Rust file, unless it is ignored or resolves outside the repo.
+    fn cargo_manifest(&self, file: &str) -> Option<PathBuf> {
+        let file = Path::new(file);
+        if file.extension().and_then(|ext| ext.to_str()) != Some("rs") { return None; }
+        detect::cargo_manifest(&self.root, file).filter(|m| {
+            let rel = detect::slash(&m.to_string_lossy());
+            !self.ignored(&rel) && self.confined(&rel)
+        })
+    }
+
+    /// The manifests that decide how the Rust test files read (SCAN-57), sorted. A CodeGraph file list does not hold them.
+    pub fn cargo_manifests(&self) -> std::collections::BTreeSet<String> {
+        self.test_files().iter().filter_map(|f| self.cargo_manifest(f)).map(|m| detect::slash(&m.to_string_lossy())).collect()
     }
 
     // (SCAN-02)
