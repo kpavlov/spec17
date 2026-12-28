@@ -40,7 +40,7 @@ See [language and framework examples](../languages/) for test file names, declar
 | `comment-only` | All tags for the ID are in comments outside detected tests. |
 | `disabled` | All detected references for the ID are on disabled tests. |
 | `no-assert` | spec17 found no direct assertion in the tagged tests. Check whether a helper makes the assertion. |
-| `comment-tagged` | A comment with the ID is attached to a detected test. The report lists these separately for review. |
+| `comment-tagged` | A comment with the ID is attached to a detected test. The report lists these separately for review. A Rust test target with `harness = false` in `Cargo.toml` counts as one test at its crate-level `fn main`. Tags and assertions can come from anywhere in that file. |
 
 A dangling citation is a test tag or source citation for an undefined ID with an active or configured retired prefix. Check it for a typo or a reference to a retired requirement.
 
