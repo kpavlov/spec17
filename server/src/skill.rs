@@ -332,12 +332,14 @@ pub enum SkillState {
     Missing,
 }
 
-/// `Ok`: an http entry for this port; `Other`: a spec17 entry that points elsewhere. For the `codegraph` entry only `Ok` and `Missing` apply.
+/// `Ok`: an http entry for this port; `Other`: a spec17 entry that points elsewhere; `Outdated`: a stdio launcher in a repo's
+/// `.mcp.json` that does not name that repo as its root, so it serves whatever folder the client starts it in. For the `codegraph` entry only `Ok` and `Missing` apply.
 #[derive(Clone, Copy, PartialEq, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum McpState {
     Ok,
     Other,
+    Outdated,
     Missing,
 }
 
@@ -397,8 +399,13 @@ fn mcp_state(entry: Option<&Value>, port: u16) -> McpState {
     server_state(entry, |e| e["url"] == format!("http://127.0.0.1:{port}/mcp"))
 }
 
-fn stdio_state(entry: Option<&Value>) -> McpState {
-    server_state(entry, |e| e["type"] == "stdio" && e["command"].as_str().is_some_and(|s| !s.is_empty()))
+// (SETUP-19)
+/// `root`: the repo a project entry must name; none for the global one. A custom command that is no spec17 launcher is left as it is.
+fn stdio_state(entry: Option<&Value>, root: Option<&Path>) -> McpState {
+    let state = server_state(entry, |e| e["type"] == "stdio" && e["command"].as_str().is_some_and(|s| !s.is_empty()));
+    let args: Vec<&str> = entry.and_then(|e| e["args"].as_array()).into_iter().flatten().filter_map(Value::as_str).collect();
+    let bound = |root: &Path| args.windows(2).any(|a| a[0] == "--root" && Path::new(a[1]) == root) || args.iter().any(|a| a.strip_prefix("--root=").is_some_and(|r| Path::new(r) == root));
+    if state == McpState::Ok && args.contains(&"--stdio-mcp") && root.is_some_and(|r| !bound(r)) { McpState::Outdated } else { state }
 }
 
 fn server_state(entry: Option<&Value>, matches: impl FnOnce(&Value) -> bool) -> McpState {
@@ -446,14 +453,14 @@ pub fn status(root: Option<&Path>, port: u16) -> Result<InstallStatus, String> {
     Ok(InstallStatus {
         project: ProjectInstall {
             skill: skill_state(&pdir), skill_path: pdir.join(NAME).join("SKILL.md"),
-            mcp: mcp_state(project.get(NAME), port), mcp_stdio: stdio_state(project.get(STDIO_NAME)),
+            mcp: mcp_state(project.get(NAME), port), mcp_stdio: stdio_state(project.get(STDIO_NAME), Some(&base)),
             mcp_details: mcp_details(&project, Some(&base)),
             codegraph_mcp: server_state(project.get(CODEGRAPH), |_| true), mcp_path: pmcp, root: base,
         },
         global: GlobalInstall {
             skill: skill_state(&gdir), skill_path: gdir.join(NAME).join("SKILL.md"),
             mcp: mcp_state(user.get(NAME), port), mcp_file: mcp_state(global.get(NAME), port),
-            mcp_stdio: stdio_state(global.get(STDIO_NAME)), mcp_details: mcp_details(&global, None),
+            mcp_stdio: stdio_state(global.get(STDIO_NAME), None), mcp_details: mcp_details(&global, None),
             mcp_path: gmcp, codegraph_mcp: server_state(user.get(CODEGRAPH), |_| true),
         },
     })
@@ -467,7 +474,8 @@ pub fn suggestions(st: &InstallStatus) -> Vec<String> {
     if p.skill == S::Outdated || (p.skill == S::Missing && g.skill == S::Outdated) {
         out.push("installed skill is out of date: run `spec17 install`".to_string());
     }
-    if ![p.mcp, p.mcp_stdio, g.mcp, g.mcp_file, g.mcp_stdio].contains(&M::Ok) {
+    // a launcher without this root still works for a client started in the repo: Settings offers the update, nothing nags
+    if p.mcp_stdio != M::Outdated && ![p.mcp, p.mcp_stdio, g.mcp, g.mcp_file, g.mcp_stdio].contains(&M::Ok) {
         out.push(if p.mcp == M::Other { "the spec17 entry in .mcp.json differs from this server: `spec17 install --port N` updates it" } else { "MCP entry missing: `spec17 install`" }.to_string());
     }
     out
@@ -701,6 +709,29 @@ mod tests {
         assert!(details.http_url.is_none() && details.stdio.is_none());
         let missing = mcp_details(&Map::new(), None);
         assert!(missing.http_url.is_none() && missing.stdio.is_none());
+    }
+
+    #[doc = "[SETUP-19]"]
+    #[test]
+    fn a_launcher_that_does_not_name_the_repo_is_outdated_until_installed() {
+        let repo = tmp("unbound launcher").canonicalize().unwrap();
+        std::fs::create_dir_all(repo.join("specs")).unwrap();
+        let state = |args: Value| {
+            let v = json!({"mcpServers": {"spec17-stdio": {"type": "stdio", "command": "spec17", "args": args}}});
+            std::fs::write(repo.join(".mcp.json"), v.to_string()).unwrap();
+            status(Some(&repo), 7411).unwrap().project.mcp_stdio
+        };
+        let here = repo.to_str().unwrap();
+        assert!(state(json!(["--stdio-mcp", "--root", here])) == McpState::Ok);
+        assert!(state(json!(["--stdio-mcp", format!("--root={here}")])) == McpState::Ok);
+        assert!(state(json!(["my-wrapper.js"])) == McpState::Ok); // custom: not ours to judge
+        assert!(state(json!(["--stdio-mcp", "--root", "/elsewhere"])) == McpState::Outdated);
+        assert!(state(json!(STDIO_FLAGS)) == McpState::Outdated);
+        assert!(suggestions(&status(Some(&repo), 7411).unwrap()).is_empty());
+        assert!(stdio_state(Some(&json!({"type": "stdio", "command": "spec17", "args": STDIO_FLAGS})), None) == McpState::Ok); // global
+        apply(Some(&repo), false, Some(7411), Some(InstallPart::Mcp), McpTransport::Stdio).unwrap();
+        let st = status(Some(&repo), 7411).unwrap().project;
+        assert!(st.mcp_stdio == McpState::Ok && st.mcp_details.stdio.is_some());
     }
 
     #[doc = "[SETUP-01]"]

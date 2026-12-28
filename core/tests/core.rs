@@ -2802,9 +2802,31 @@ fn a_target_without_a_harness_is_one_test() {
     assert!(a.tests_view().modules.is_empty());
     assert_eq!(a.report().invalid_tests["comment-only"].len(), 1);
 
+    // Nor can one in a macro's input, whatever its delimiter.
+    for (open, close) in [("(", ");"), ("[", "];"), ("{", "}")] {
+        write(&d, "crate/tests/ext.rs", &format!("make! {open}\nfn main() {{}}\n{close}\n// [DEM\x2D01]\n"));
+        assert!(Analysis::load(Some(&d)).unwrap().tests_view().modules.is_empty(), "{open}");
+        write(&d, "crate/tests/ext.rs", &format!("make! {open} '(', \"[\" {close}\n#[allow(unused)]\nfn main() {{\n    // [DEM\x2D01]\n}}\n"));
+        assert_eq!(Analysis::load(Some(&d)).unwrap().tests_view().modules[0].files[0].tests[0].line, 3, "{open}");
+    }
+
     write(&d, "crate/tests/ext.rs", body);
     write(&d, "crate/Cargo.toml", "[[test]]\nname = \"ext\"\n");
     assert_eq!(Analysis::load(Some(&d)).unwrap().report().invalid_tests["comment-only"].len(), 1);
+}
+
+#[doc = "[SCAN-57]"]
+#[test]
+fn the_manifests_that_decide_a_test_are_listed_unless_ignored() {
+    let d = scratch("manifests");
+    write(&d, "spec17.json", r#"{"tests":["a/tests","b/tests"],"ext":["rs"]}"#);
+    write(&d, "SPEC.md", "- DEM-01 MUST — a.\n");
+    for f in ["Cargo.toml", "a/Cargo.toml", "b/Cargo.toml", "c/Cargo.toml", "a/tests/one.rs", "a/tests/two.rs", "b/tests/one.rs"] {
+        write(&d, f, "");
+    }
+    write(&d, ".spec17ignore", "b/Cargo.toml\n");
+    let listed = spec17_core::scan::Project::open(Some(&d)).unwrap().cargo_manifests();
+    assert_eq!(listed.iter().map(String::as_str).collect::<Vec<_>>(), ["a/Cargo.toml"]);
 }
 
 #[cfg(unix)]
@@ -2819,6 +2841,7 @@ fn a_manifest_symlink_cannot_enable_a_test_from_outside_the_repo() {
     write(&outside, "Cargo.toml", "[[test]]\nname = \"ext\"\nharness = false\n");
     std::os::unix::fs::symlink(outside.join("Cargo.toml"), d.join("Cargo.toml")).unwrap();
     let a = Analysis::load(Some(&d)).unwrap();
+    assert!(a.p.cargo_manifests().is_empty());
     assert!(a.tests_view().modules.is_empty());
     assert_eq!(a.report().invalid_tests["comment-only"].len(), 1);
 }
